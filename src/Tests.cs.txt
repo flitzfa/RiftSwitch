@@ -1,0 +1,128 @@
+// Test harness: deliberately excluded from the release build. All credentials are fictional.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using RiftSwitch;
+internal static class Tests
+{
+    static int count;
+    static void Assert(bool ok, string name) { if (!ok) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); count++; }
+    static void Throws(Action action, string name) { bool threw = false; try { action(); } catch { threw = true; } Assert(threw, name); }
+    static bool SecretEquals(string key, char[] expected)
+    {
+        var actual = Vault.Read(key); try { return actual.SequenceEqual(expected); } finally { Array.Clear(actual, 0, actual.Length); }
+    }
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [STAThread] static int Main(string[] args)
+    {
+        string folder = Path.Combine(Path.GetFullPath(args[0]), "test-" + Guid.NewGuid().ToString("N"));
+        var ids = new System.Collections.Generic.HashSet<string>();
+        var pass = "FICTICIA-ñ-密碼-123!".ToCharArray();
+        var other = "OTRA-FICTICIA-987!".ToCharArray();
+        try
+        {
+            Application.EnableVisualStyles();
+            var store = new Store(folder);
+            Assert(store.Data.Accounts.Count == 0, "empty store");
+            var a = new Account { Id = Guid.NewGuid().ToString("N"), Alias = "Prueba A", Username = "dummy_a", StaySignedIn = true };
+            store.Put(null, a, pass); ids.Add(a.CredentialId);
+            Assert(SecretEquals(a.CredentialId, pass), "Credential Manager unicode round-trip");
+            var reload = new Store(folder);
+            Assert(reload.Data.Accounts.Count == 1 && reload.Data.Accounts[0].StaySignedIn, "metadata reload and preference");
+            Assert(!File.ReadAllText(store.FilePath).Contains(new string(pass)), "no password in metadata");
+            var renamed = new Account { Id = a.Id, Alias = "Renombrada", Username = "dummy_changed" };
+            store.Put(a, renamed, null);
+            Assert(renamed.CredentialId == a.CredentialId && SecretEquals(a.CredentialId, pass), "edit without password preserves secret");
+            var changed = new Account { Id = a.Id, Alias = "Renombrada", Username = "dummy_changed" };
+            store.Put(renamed, changed, other); ids.Add(changed.CredentialId);
+            Assert(SecretEquals(changed.CredentialId, other), "password replacement");
+            Throws(delegate { var x = Vault.Read(a.CredentialId); Array.Clear(x, 0, x.Length); }, "old secret removed");
+            var b = new Account { Id = Guid.NewGuid().ToString("N"), Alias = "Prueba B", Username = "dummy_b" };
+            store.Put(null, b, pass); ids.Add(b.CredentialId); store.Move(b, -1);
+            Assert(new Store(folder).Data.Accounts[0].Id == b.Id, "reordering persists");
+            string oldPath = store.FilePath;
+            File.SetAttributes(oldPath, FileAttributes.ReadOnly);
+            var failed = new Account { Id = changed.Id, Alias = "Fallida", Username = "dummy" };
+            try { Throws(delegate { store.Put(changed, failed, pass); }, "metadata failure rejects credential update"); }
+            finally { File.SetAttributes(oldPath, FileAttributes.Normal); }
+            Assert(store.Data.Accounts.Contains(changed) && SecretEquals(changed.CredentialId, other), "failure preserves old record and secret");
+            Assert(!Vault.OwnIds().Contains(failed.CredentialId), "failed new secret rolled back");
+            store.Remove(b);
+            Throws(delegate { var x = Vault.Read(b.CredentialId); Array.Clear(x, 0, x.Length); }, "delete removes credential");
+            Assert(new Store(folder).Data.Accounts.Count == 1, "delete persists metadata");
+            var invalid = new Settings(); invalid.Accounts.Add(changed); invalid.Accounts.Add(changed);
+            Throws(delegate { Store.Validate(invalid); }, "duplicate identities rejected");
+            Throws(delegate { Vault.Read("../another-app"); }, "vault namespace cannot be escaped");
+            string xml = Path.Combine(folder, "invalid.xml"); File.WriteAllText(xml, "<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///C:/Windows/win.ini'>]><Settings>&e;</Settings>");
+            Throws(delegate { Store.Load(xml); }, "DTD and external entities rejected");
+            Assert(GameGuard.Blocks("League of Legends") && GameGuard.Blocks("LeagueClientUx") && GameGuard.Blocks("VALORANT-Win64-Shipping") && !GameGuard.Blocks("RiotClientServices"), "conservative process names");
+            using (var blocker = Process.Start(new ProcessStartInfo(Path.Combine(args[0], "LeagueClient.exe")) { UseShellExecute = false, RedirectStandardInput = true, CreateNoWindow = true }))
+            {
+                try { Thread.Sleep(200); Throws(GameGuard.Check, "running fictional League process blocks switching"); }
+                finally { blocker.StandardInput.WriteLine(); blocker.WaitForExit(5000); }
+            }
+            using (var f = new Form())
+            using (var clip = new SecretClipboard())
+            {
+                IntPtr handle = f.Handle;
+                clip.Copy(handle, pass);
+                Assert(Clipboard.GetText() == new string(pass), "temporary copy can be pasted");
+                Assert(IsClipboardFormatAvailable(RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing")) &&
+                    IsClipboardFormatAvailable(RegisterClipboardFormat("CanIncludeInClipboardHistory")) &&
+                    IsClipboardFormatAvailable(RegisterClipboardFormat("CanUploadToCloudClipboard")), "history and cloud suppression formats present");
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 13200) { Application.DoEvents(); Thread.Sleep(50); }
+                Assert(!clip.Pending && !Clipboard.ContainsText(), "automatic clipboard expiration after 12 seconds");
+                clip.Copy(handle, pass); Clipboard.SetText("FICTIONAL_USER_COPY"); clip.Clear();
+                Assert(Clipboard.GetText() == "FICTIONAL_USER_COPY", "later user copy is preserved"); Clipboard.Clear();
+                clip.Copy(handle, other); Assert(clip.Clear() && !Clipboard.ContainsText(), "explicit close clears own secret");
+            }
+            // --- Rift Switch 2.0: cambio automático ---
+            Assert(GameGuard.IsGame("League of Legends") && GameGuard.IsGame("VALORANT-Win64-Shipping") && !GameGuard.IsGame("LeagueClientUx") && !GameGuard.IsGame("RiotClientServices"), "game vs lobby distinction");
+            var body = System.Text.Encoding.UTF8.GetString(LocalApi.CredentialsBody("dummy\"user", "p\\a\"s\ns".ToCharArray()));
+            Assert(body == "{\"username\":\"dummy\\\"user\",\"password\":\"p\\\\a\\\"s\\u000as\",\"persistLogin\":true}", "credential JSON escaping");
+            string payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"sub\":\"puuid-ficticio-1\",\"x\":1}")).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            Assert(LocalApi.PuuidFromAuthorization("{\"accessToken\":{\"token\":\"eyJhbGciOiJSUzI1NiJ9." + payload + ".firma\"}}") == "puuid-ficticio-1", "PUUID from access token");
+            Assert(LocalApi.PuuidFromAuthorization("{}") == null, "no token, no PUUID");
+            SessionVault.Root = Path.Combine(folder, "sessions"); SessionVault.RiotData = Path.Combine(folder, "riotdata");
+            Directory.CreateDirectory(Path.Combine(SessionVault.RiotData, @"Sessions\sub"));
+            string livePrivate = Path.Combine(SessionVault.RiotData, "RiotGamesPrivateSettings.yaml");
+            File.WriteAllText(livePrivate, "riot-login:\n  persist:\n    session:\n      cookies:\n        - name: ssid\n          value: FICTICIO_A\n");
+            File.WriteAllText(Path.Combine(SessionVault.RiotData, @"Sessions\sub\s.json"), "SESION_FICTICIA_A");
+            string sid = Guid.NewGuid().ToString("N");
+            Assert(SessionVault.Save(sid) && SessionVault.Has(sid), "session snapshot saved");
+            Assert(!Directory.GetFiles(SessionVault.Root, "*", SearchOption.AllDirectories).Any(f => File.ReadAllText(f).Contains("FICTICIO_A")), "snapshot encrypted at rest");
+            SessionVault.ClearLive();
+            Assert(!File.Exists(livePrivate) && !Directory.Exists(Path.Combine(SessionVault.RiotData, "Sessions")), "live session cleared");
+            SessionVault.Restore(sid);
+            Assert(File.ReadAllText(livePrivate).Contains("FICTICIO_A") && File.ReadAllText(Path.Combine(SessionVault.RiotData, @"Sessions\sub\s.json")) == "SESION_FICTICIA_A", "session restored byte-exact");
+            File.WriteAllText(livePrivate, "riot-login: {}\n");
+            Assert(!SessionVault.Save(sid) && File.Exists(Path.Combine(Path.Combine(SessionVault.Root, sid), "private.bin")), "token-less session never overwrites a good snapshot");
+            SessionVault.Delete(sid); Assert(!SessionVault.Has(sid), "snapshot deletion");
+            var v1 = Path.Combine(folder, "v1.xml");
+            File.WriteAllText(v1, "<?xml version=\"1.0\"?><Settings><Version>1</Version><Accounts><Account><Id>" + Guid.NewGuid().ToString("N") + "</Id><CredentialId>" + Guid.NewGuid().ToString("N") + "</CredentialId><Alias>Vieja</Alias><Username>dummy_v1</Username><StaySignedIn>true</StaySignedIn></Account></Accounts></Settings>");
+            Assert(Store.Load(v1).Accounts.Count == 1, "1.0 account file still loads");
+            // --- Datos de LoL leídos del cliente local ---
+            var st = new AccountStats();
+            Assert(LeagueStats.ParseSummoner("{\"gameName\":\"Ficticio\",\"tagLine\":\"LAS\",\"percentCompleteForNextLevel\":48,\"puuid\":\"puuid-ficticio\",\"summonerLevel\":312}", st) && st.Level == 312 && st.RiotId == "Ficticio#LAS", "summoner parsing");
+            LeagueStats.ParseRanked("{\"queueMap\":{\"RANKED_SOLO_5x5\":{\"tier\":\"GOLD\",\"division\":\"II\",\"leaguePoints\":45,\"wins\":62,\"losses\":58},\"RANKED_FLEX_SR\":{\"tier\":\"\",\"division\":\"NA\"}}}", st);
+            Assert(LeagueText.Rank(st.Solo) == "Oro II  45 LP" && !st.Flex.Ranked, "ranked parsing");
+            st.Region = "LA2"; Assert(LeagueText.OpggUrl(st) == "https://www.op.gg/summoners/las/Ficticio-LAS", "OP.GG link");
+            Assert(!LeagueStats.ParseSummoner("no es json", new AccountStats()), "invalid client data tolerated");
+            string riot = RiotClient.Detect(null);
+            Assert(riot != null, "official installation discovered");
+            Assert(!String.IsNullOrEmpty(RiotClient.Verify(riot)), "offline signature verification accepts installed Riot client");
+            string fake = Path.Combine(folder, "RiotClientServices.exe"); File.Copy(Application.ExecutablePath, fake);
+            Throws(delegate { RiotClient.Verify(fake); }, "unsigned impersonation rejected");
+            store.Remove(changed);
+            Console.WriteLine("TOTAL PASS: " + count); return 0;
+        }
+        catch (Exception e) { Console.WriteLine(e.GetType().Name + ": " + e.Message); return 1; }
+        finally { foreach (string id in ids) Vault.Delete(id); Array.Clear(pass, 0, pass.Length); Array.Clear(other, 0, other.Length); }
+    }
+}

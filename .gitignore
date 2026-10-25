@@ -1,0 +1,9 @@
+# El ejecutable se publica en Releases, no en el código.
+*.exe
+
+# Versión 1.0 y sus mediciones: solo locales, ya no describen la versión actual.
+backup-v1/
+VERIFICACION.md
+MEDICION.json
+PRUEBAS.txt
+SHA256.txt
