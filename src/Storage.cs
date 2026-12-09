@@ -38,6 +38,7 @@ namespace RiftSwitch
         public int WindowWidth { get; set; }
         public int WindowHeight { get; set; }
         public bool WindowMaximized { get; set; }
+        public bool DarkTheme { get; set; }
         public List<Account> Accounts { get; set; }
         public Settings() { Version = 2; Accounts = new List<Account>(); }
     }

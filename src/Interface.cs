@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -34,29 +33,29 @@ namespace RiftSwitch
     {
         internal EditForm(Store store, Account previous, Action<string> saved)
         {
-            Look.Form(this, previous == null ? "Agregar cuenta" : "Editar cuenta", 460, 450);
+            Look.Form(this, previous == null ? "AGREGAR CUENTA" : "EDITAR CUENTA", 470, 490);
             MaximizeBox = false;
-            var t = Look.Stack(this, 28);
-            Look.Add(t, Look.Heading(previous == null ? "Nueva cuenta" : previous.Alias, 17));
+            var t = Look.Stack(this, 24);
+            Look.Add(t, Look.Heading(previous == null ? "NUEVA CUENTA" : previous.Alias, 16));
             var alias = new TextBox { MaxLength = 60, Text = previous == null ? "" : previous.Alias, AccessibleName = "Alias" };
             var username = new TextBox { MaxLength = 200, Text = previous == null ? "" : previous.Username, AccessibleName = "Usuario de Riot" };
             var password = new PasswordInput { AccessibleName = "Contraseña nueva" };
-            Look.Add(t, Look.FieldLabel("Nombre para reconocerla")); Look.Add(t, alias);
-            Look.Add(t, Look.FieldLabel("Usuario de inicio de sesión (no el Riot ID)")); Look.Add(t, username);
-            Look.Add(t, Look.FieldLabel(previous == null ? "Contraseña" : "Contraseña nueva (dejála vacía para conservar la actual)")); Look.Add(t, password);
+            Look.Add(t, Look.FieldLabel("Nombre para reconocerla")); Look.Add(t, new ExpressiveInput(alias));
+            Look.Add(t, Look.FieldLabel("Usuario de inicio de sesión (no el Riot ID)")); Look.Add(t, new ExpressiveInput(username));
+            Look.Add(t, Look.FieldLabel(previous == null ? "Contraseña" : "Contraseña nueva (vacía para conservar)")); Look.Add(t, new ExpressiveInput(password));
             Look.Add(t, Look.FieldLabel("Al entrar, abrir"));
             var game = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Juego al entrar" };
             string[] gameIds = { "", Games.League, Games.Valorant };
             foreach (string g in gameIds) game.Items.Add(Games.Name(g));
             game.SelectedIndex = Math.Max(0, Array.IndexOf(gameIds, previous == null ? "" : (previous.Game ?? "")));
             Look.Add(t, game);
-            var note = Look.Label("La contraseña queda en el Administrador de credenciales de Windows y solo se usa cuando no hay una sesión guardada.", true);
-            note.MaximumSize = new Size(400, 0); note.Margin = new Padding(0, 14, 0, 4); Look.Add(t, note);
+            var note = Look.Label("La contraseña queda en el Administrador de credenciales de Windows y solo se usa cuando no hay sesión guardada.", true);
+            note.MaximumSize = new Size(406, 0); note.Margin = new Padding(0, 12, 0, 6); Look.Add(t, note);
             var row = Look.Row();
             var save = Look.Button(previous == null ? "Agregar cuenta" : "Guardar cambios", delegate
             {
                 if (String.IsNullOrWhiteSpace(alias.Text) || String.IsNullOrWhiteSpace(username.Text))
-                { Dialog.Info(this, "Faltan datos", "Completá el nombre para reconocerla y el usuario de inicio de sesión."); return; }
+                { Dialog.Info(this, "FALTAN DATOS", "Completá el nombre para reconocerla y el usuario de inicio de sesión."); return; }
                 char[] secret = password.Take();
                 try
                 {
@@ -68,7 +67,6 @@ namespace RiftSwitch
                     string result = store.Put(previous, a, secret.Length == 0 ? null : secret);
                     if (previous != null && !sameUser)
                     {
-                        // Otro usuario: la sesión guardada ya no corresponde.
                         try { SessionVault.Delete(a.Id); } catch { }
                         if (store.Data.ActiveAccountId == a.Id) { store.Data.ActiveAccountId = null; try { store.Save(); } catch { } }
                     }
@@ -76,8 +74,8 @@ namespace RiftSwitch
                 }
                 catch (Exception ex) { Look.Error(this, ex); }
                 finally { Array.Clear(secret, 0, secret.Length); }
-            }, true);
-            var cancel = Look.Button("Cancelar", delegate { Close(); }, false);
+            }, FlatButton.Kind.Primary);
+            var cancel = Look.Button("Cancelar", delegate { Close(); }, FlatButton.Kind.Secondary);
             row.Controls.Add(save); row.Controls.Add(cancel); Look.Add(t, row);
             AcceptButton = save; CancelButton = cancel;
             FormClosed += delegate { password.Clear(); };
@@ -90,24 +88,25 @@ namespace RiftSwitch
         readonly Timer revealTimer = new Timer { Interval = 10000 };
         readonly Label copyState;
         readonly TextBox reveal;
+        readonly ExpressiveInput revealWrap;
         readonly Button revealButton;
         [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetWindowTextW")]
         static extern bool SetNativeText(IntPtr hwnd, IntPtr text);
-        internal void HideSecret() { reveal.Clear(); revealTimer.Stop(); reveal.Visible = false; revealButton.Text = "Ver durante 10 s"; }
+        internal void HideSecret() { reveal.Clear(); revealTimer.Stop(); revealWrap.Visible = false; revealButton.Text = "Ver durante 10 s"; }
         internal AssistForm(Account account, bool logout, Func<Task> open, SecretClipboard shared)
         {
             clipboard = shared;
-            Look.Form(this, logout ? "Cerrar sesión · asistido" : "Iniciar sesión · asistido", 520, logout ? 320 : 580);
+            Look.Form(this, logout ? "CERRAR SESIÓN :: ASISTIDO" : "INICIAR SESIÓN :: ASISTIDO", 530, logout ? 320 : 580);
             MaximizeBox = false;
             var t = Look.Stack(this, 24);
-            var title = Look.Label(logout ? "Cerrá la sesión desde Riot" : account.Alias, false);
-            title.Font = Look.Display(18); Look.Add(t, title);
+            var title = Look.Heading(logout ? "CERRÁ LA SESIÓN DESDE RIOT" : account.Alias, 16);
+            Look.Add(t, title);
             var instruction = Look.Label(logout ?
                 "Abrí el menú de perfil del cliente y elegí «Cerrar sesión»\no «Sign out», si está disponible.\n\nSi solo ves el formulario de ingreso, ya no hay una\nsesión abierta. Rift Switch no puede confirmarlo." :
                 "No se pudo entrar solo (captcha, código o sesión vencida).\nCompletá el formulario de Riot con estos datos y dejá\n«Stay signed in» marcado: la próxima vez entra directo.", true);
             Look.Add(t, instruction);
             var status = Look.Label("", true);
-            var openButton = Look.Button("Mostrar / abrir Riot Client", null, true);
+            var openButton = new FlatButton(FlatButton.Kind.Primary) { Text = "Mostrar / abrir Riot Client", IconName = "play" };
             openButton.Click += async delegate
             {
                 openButton.Enabled = false;
@@ -117,13 +116,14 @@ namespace RiftSwitch
             };
             Look.Add(t, openButton); Look.Add(t, status);
             copyState = Look.Label("", true);
-            reveal = new TextBox { ReadOnly = true, Visible = false, ShortcutsEnabled = false, ContextMenu = new ContextMenu(), AccessibleName = "Contraseña temporal" };
-            revealButton = Look.Button("Ver durante 10 s", null, false);
+            reveal = new TextBox { ReadOnly = true, ShortcutsEnabled = false, ContextMenu = new ContextMenu(), AccessibleName = "Contraseña temporal" };
+            revealWrap = new ExpressiveInput(reveal) { Visible = false };
+            revealButton = Look.Button("Ver durante 10 s", null, FlatButton.Kind.Secondary);
             if (!logout)
             {
                 var userRow = Look.Row();
-                userRow.Controls.Add(Look.Button("Copiar usuario", delegate { Look.Run(this, delegate { GameGuard.Check(); CopyUsername(account.Username); status.Text = "Usuario copiado. Pegálo en el campo USERNAME."; }); }, false));
-                var user = Look.Label(account.Username, true); user.MaximumSize = new Size(270, 0); userRow.Controls.Add(user); Look.Add(t, userRow);
+                userRow.Controls.Add(Look.Button("Copiar usuario", delegate { Look.Run(this, delegate { GameGuard.Check(); CopyUsername(account.Username); status.Text = "Usuario copiado. Pegálo en el campo USERNAME."; }); }, FlatButton.Kind.Secondary));
+                var user = Look.Label(account.Username, true); user.MaximumSize = new Size(270, 0); user.Margin = new Padding(6, 10, 0, 0); userRow.Controls.Add(user); Look.Add(t, userRow);
                 Look.Add(t, Look.FieldLabel("Contraseña"));
                 var passwordRow = Look.Row();
                 passwordRow.Controls.Add(Look.Button("Copiar por 12 s", delegate
@@ -133,29 +133,29 @@ namespace RiftSwitch
                         GameGuard.Check(); HideSecret(); char[] secret = Vault.Read(account.CredentialId);
                         try { clipboard.Copy(Handle, secret); } finally { Array.Clear(secret, 0, secret.Length); }
                     });
-                }, false));
+                }, FlatButton.Kind.Secondary));
                 revealButton.Click += delegate
                 {
                     Look.Run(this, delegate
                     {
-                        if (reveal.Visible) { HideSecret(); return; }
+                        if (revealWrap.Visible) { HideSecret(); return; }
                         GameGuard.Check(); char[] secret = Vault.Read(account.CredentialId);
                         var buffer = Marshal.AllocHGlobal((secret.Length + 1) * 2);
                         try
                         {
                             Vault.Zero(buffer, (secret.Length + 1) * 2); Marshal.Copy(secret, 0, buffer, secret.Length);
-                            SetNativeText(reveal.Handle, buffer); reveal.Visible = true; revealButton.Text = "Ocultar"; revealTimer.Start();
+                            SetNativeText(reveal.Handle, buffer); revealWrap.Visible = true; revealButton.Text = "Ocultar"; revealTimer.Start();
                         }
                         finally { Vault.Zero(buffer, (secret.Length + 1) * 2); Marshal.FreeHGlobal(buffer); Array.Clear(secret, 0, secret.Length); }
                     });
                 };
-                passwordRow.Controls.Add(revealButton); Look.Add(t, passwordRow); Look.Add(t, reveal); Look.Add(t, copyState);
+                passwordRow.Controls.Add(revealButton); Look.Add(t, passwordRow); Look.Add(t, revealWrap); Look.Add(t, copyState);
                 Look.Add(t, Look.Label("La copia excluye el historial y la nube de Windows.\nOtros programas de portapapeles podrían capturarla.\n«Ver» permite escribirla a mano sin copiarla.", true));
-                var preference = Look.Label("En Riot, dejá marcado «Stay signed in».", false); preference.ForeColor = Look.AccentDeep;
+                var preference = Look.Label("EN RIOT, DEJÁ MARCADO «STAY SIGNED IN».", false); preference.ForeColor = Look.Cyan;
                 Look.Add(t, preference);
                 Look.Add(t, Look.Label("Revisá la casilla y pulsá la flecha de ingreso en Riot.\nCompletá MFA o CAPTCHA allí si se solicita.", true));
             }
-            var close = Look.Button("Listo", delegate { Close(); }, false); Look.Add(t, close); CancelButton = close;
+            var close = Look.Button("Listo", delegate { Close(); }, FlatButton.Kind.Secondary); Look.Add(t, close); CancelButton = close;
             revealTimer.Tick += delegate { HideSecret(); };
             Deactivate += delegate { HideSecret(); };
             clipboard.Changed += ClipboardChanged;
@@ -178,7 +178,7 @@ namespace RiftSwitch
         }
     }
 
-    /// <summary>Ficha con todos los datos guardados de una cuenta.</summary>
+    /// <summary>Ficha completa de perfil Binary Telemetry (0px, medidores LED, retícula).</summary>
     internal sealed class ProfileForm : Form
     {
         static readonly System.Globalization.CultureInfo Number = new System.Globalization.CultureInfo("es-AR");
@@ -188,82 +188,77 @@ namespace RiftSwitch
 
         static Control RankBlock(string title, RankInfo r)
         {
-            var panel = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Fill, BackColor = Look.Surface, Padding = new Padding(16, 12, 16, 14), Margin = new Padding(0, 0, 8, 0) };
-            panel.Paint += delegate(object sender, PaintEventArgs e) { using (var p = new Pen(Look.Line)) e.Graphics.DrawRectangle(p, 0, 0, panel.Width - 1, panel.Height - 1); };
+            var panel = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Fill, BackColor = Look.Surface, Padding = new Padding(14, 12, 14, 14), Margin = new Padding(0, 0, 8, 0) };
+            panel.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var p = new Pen(Look.Line, 1f)) e.Graphics.DrawRectangle(p, 0, 0, panel.Width - 1, panel.Height - 1);
+            };
             bool ranked = r != null && r.Ranked;
             var emblem = ranked ? EmblemCache.Get(r.Tier) : null;
             if (emblem != null)
             {
-                // Emblema de la liga sobre el título del bloque.
-                var pic = new PictureBox { Image = emblem, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(44, 44), Margin = new Padding(0, 0, 0, 4), BackColor = Color.Transparent };
+                var pic = new PictureBox { Image = emblem, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(38, 38), Margin = new Padding(0, 0, 0, 4), BackColor = Color.Transparent };
                 panel.Controls.Add(pic);
             }
-            panel.Controls.Add(Line(title.ToUpperInvariant(), Look.MonoBold(7.5f), Look.Faint, new Padding(0, 0, 0, 4)));
-            // La liga en Newsreader cursiva, como los acentos de la web.
-            panel.Controls.Add(Line(ranked ? LeagueText.Tier(r.Tier, r.Division) : "Sin clasificar", Look.Serif(19), ranked ? LeagueText.Color(r.Tier) : Look.Faint, new Padding(0, 0, 0, 0)));
+            panel.Controls.Add(Line(title.ToUpperInvariant(), Look.MonoBold(7.25f), Look.Faint, new Padding(0, 0, 0, 4)));
+            panel.Controls.Add(Line((ranked ? LeagueText.Tier(r.Tier, r.Division) : "SIN CLASIF.").ToUpperInvariant(), Look.Pixel(12f), ranked ? Look.TierColor(r.Tier) : Look.Faint, new Padding(0, 0, 0, 2)));
             if (ranked)
             {
-                panel.Controls.Add(Line(r.Lp + " LP", Look.Strong(10.5f), Look.Ink, new Padding(0, 2, 0, 8)));
+                panel.Controls.Add(Line(r.Lp + " LP", Look.MonoBold(9.5f), Look.Ink, new Padding(0, 2, 0, 6)));
                 int pct = r.Games > 0 ? (int)Math.Round(100.0 * r.Wins / r.Games) : 0;
-                panel.Controls.Add(Line(r.Wins + "V " + r.Losses + "D  " + pct + "%", Look.Mono(8.5f), Look.Muted, new Padding(0, 0, 0, 0)));
+                panel.Controls.Add(Line(r.Wins + "V / " + r.Losses + "D · " + pct + "%", Look.Mono(8f), Look.Muted, new Padding(0, 0, 0, 0)));
             }
             else if (r != null && r.Games > 0)
-                panel.Controls.Add(Line("En partidas de clasificación: " + r.Games, Look.Small, Look.Muted, new Padding(0, 4, 0, 0)));
+                panel.Controls.Add(Line("CLASIFICACIÓN: " + r.Games, Look.Small, Look.Muted, new Padding(0, 4, 0, 0)));
             if (r != null && LeagueText.IsRanked(r.PreviousTier))
-                panel.Controls.Add(Line("Temporada anterior: " + LeagueText.Tier(r.PreviousTier, r.PreviousDivision), Look.Text(8.75f), Look.Faint, new Padding(0, 6, 0, 0)));
+                panel.Controls.Add(Line("ANT: " + LeagueText.Tier(r.PreviousTier, r.PreviousDivision).ToUpperInvariant(), Look.Mono(7.75f), Look.Faint, new Padding(0, 6, 0, 0)));
             return panel;
         }
 
         internal ProfileForm(Account a, AccountStats st)
         {
-            Look.Form(this, "Perfil de " + a.Alias, 520, 730); MaximizeBox = false;
-            var t = Look.Stack(this, 28);
-            // Encabezado: ícono de invocador (si está guardado), alias y Riot ID.
+            Look.Form(this, "PERFIL :: " + a.Alias.ToUpperInvariant(), 540, 720); MaximizeBox = false;
+            var t = Look.Stack(this, 24);
             var header = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var icon = st == null ? null : IconCache.Get(st.IconId);
             if (icon != null)
             {
-                var pic = new Panel { Size = new Size(60, 60), Margin = new Padding(0, 0, 14, 0) };
+                var pic = new Panel { Size = new Size(64, 64), Margin = new Padding(0, 0, 16, 0), BackColor = Look.Bg };
                 pic.Paint += delegate(object sender, PaintEventArgs e)
                 {
-                    var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    var r = new RectangleF(2, 2, pic.Width - 5, pic.Height - 5);
-                    using (var path = new GraphicsPath()) { path.AddEllipse(r); g.SetClip(path); g.DrawImage(icon, r); g.ResetClip(); }
-                    using (var pen = new Pen(Look.Accent, 2)) g.DrawEllipse(pen, r);
+                    var sprite = SpriteCache.Get(icon, 52, 52, true);
+                    if (sprite != null) e.Graphics.DrawImageUnscaled(sprite, 6, 6);
+                    Look.DrawReticle(e.Graphics, new RectangleF(4, 4, 56, 56), Look.Cyan, e.Graphics.DpiY / 96f);
                 };
                 header.Controls.Add(pic, 0, 0);
             }
             var names = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
-            var head = Look.Heading(a.Alias, 19); head.Margin = new Padding(0, 0, 0, 0); names.Controls.Add(head);
-            string region = st == null ? "" : LeagueText.RegionName(st.Region);
+            var head = Look.Heading(a.Alias, 16); head.Margin = new Padding(0, 0, 0, 0); names.Controls.Add(head);
+            string region = st == null ? "" : LeagueText.RegionName(st.Region).ToUpperInvariant();
             string who = st != null && st.RiotId != null ? st.RiotId : a.Username;
-            names.Controls.Add(Line(who + (region.Length > 0 ? "   " + region : ""), Look.Mono(9f), Look.Muted, new Padding(1, 4, 0, 0)));
+            names.Controls.Add(Line(who + (region.Length > 0 ? " · " + region : ""), Look.Mono(8.5f), Look.Muted, new Padding(0, 4, 0, 0)));
             header.Controls.Add(names, icon != null ? 1 : 0, 0);
             Look.Add(t, header);
 
             if (st == null)
             {
-                var none = Look.Label("Todavía no hay datos de esta cuenta. Se leen del cliente de League of Legends: entrá con esta cuenta, abrí LoL y en unos segundos aparecen acá y en la tarjeta.", false);
-                none.MaximumSize = new Size(440, 0); Look.Add(t, none);
+                var none = Look.Label("Todavía no hay datos de esta cuenta. Entrá con esta cuenta, abrí LoL y en unos segundos aparecen acá.", false);
+                none.MaximumSize = new Size(460, 0); Look.Add(t, none);
             }
             else
             {
-                // Nivel con barra de progreso hacia el siguiente.
-                Look.Add(t, Line("Nivel " + st.Level, Look.Strong(13), Look.Ink, new Padding(0, 0, 0, 6)));
-                var bar = new Panel { Height = 6, Margin = new Padding(0, 0, 0, 4), BackColor = Look.Bg };
+                Look.Add(t, Line("LV." + st.Level.ToString("D3"), Look.Display(12f), Look.Ink, new Padding(0, 0, 0, 6)));
+                var bar = new Panel { Height = 10, Margin = new Padding(0, 0, 0, 6), BackColor = Look.Bg };
                 int progress = st.LevelProgress;
                 bar.Paint += delegate(object sender, PaintEventArgs e)
                 {
-                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    var full = new RectangleF(0, 0, bar.Width - 1, bar.Height - 1);
-                    using (var p = Look.Round(full, 3)) using (var b = new SolidBrush(Look.Soft)) e.Graphics.FillPath(b, p);
-                    if (progress > 0) using (var p = Look.Round(new RectangleF(0, 0, Math.Max(6, full.Width * progress / 100f), full.Height), 3)) using (var b = new SolidBrush(Look.Accent)) e.Graphics.FillPath(b, p);
+                    Look.DrawLedMeter(e.Graphics, new RectangleF(0, 0, bar.Width - 1, bar.Height - 1), progress / 100f, false, Look.Cyan, e.Graphics.DpiY / 96f);
                 };
                 Look.Add(t, bar);
-                Look.Add(t, Line(progress + "% para el nivel " + (st.Level + 1), Look.Mono(8.25f), Look.Faint, new Padding(0, 0, 0, 16)));
+                Look.Add(t, Line(progress + "% -> LV." + (st.Level + 1), Look.Mono(8f), Look.Cyan, new Padding(0, 0, 0, 16)));
 
-                var ranks = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 0, 0, 16) };
+                var ranks = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
                 ranks.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); ranks.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
                 ranks.Controls.Add(RankBlock("Solo/Dúo", st.Solo), 0, 0);
                 var flex = RankBlock("Flexible", st.Flex); flex.Margin = new Padding(8, 0, 0, 0); ranks.Controls.Add(flex, 1, 0);
@@ -272,47 +267,52 @@ namespace RiftSwitch
                 if (st.RecentWins + st.RecentLosses > 0)
                 {
                     Look.Add(t, Look.FieldLabel("Últimas " + (st.RecentWins + st.RecentLosses) + " partidas"));
-                    Look.Add(t, Line(st.RecentWins + " victorias, " + st.RecentLosses + " derrotas", Look.Body, st.RecentWins >= st.RecentLosses ? Look.AccentDeep : Look.Ink, new Padding(0, 0, 0, 6)));
+                    Look.Add(t, Line(st.RecentWins + "V / " + st.RecentLosses + "D", Look.MonoBold(9.5f), st.RecentWins >= st.RecentLosses ? Look.Green : Look.Ink, new Padding(0, 0, 0, 6)));
                 }
                 if (st.TopChampions != null && st.TopChampions.Count > 0)
                 {
                     Look.Add(t, Look.FieldLabel("Campeones con más maestría"));
                     int i = 1;
                     foreach (var c in st.TopChampions)
-                        Look.Add(t, Line(i++ + "  " + c.Name + "   nivel " + c.Level + ", " + N(c.Points) + " puntos", Look.Body, Look.Ink, new Padding(0, 0, 0, 3)));
+                        Look.Add(t, Line(i++.ToString("D2") + "  " + c.Name.ToUpperInvariant() + "  M" + c.Level + " · " + N(c.Points) + " PTS", Look.Mono(8.5f), Look.Ink, new Padding(0, 0, 0, 3)));
                 }
                 var wallet = new List<string>();
-                if (st.BlueEssence >= 0) wallet.Add(N(st.BlueEssence) + " de esencia azul");
+                if (st.BlueEssence >= 0) wallet.Add(N(st.BlueEssence) + " BE");
                 if (st.Rp >= 0) wallet.Add(N(st.Rp) + " RP");
-                if (st.HonorLevel >= 0) wallet.Add("honor nivel " + st.HonorLevel);
+                if (st.HonorLevel >= 0) wallet.Add("HONOR " + st.HonorLevel);
                 if (wallet.Count > 0)
                 {
                     Look.Add(t, Look.FieldLabel("Cuenta"));
-                    string line = String.Join(", ", wallet.ToArray());
-                    Look.Add(t, Line(Char.ToUpper(line[0]) + line.Substring(1), Look.Body, Look.Ink, new Padding(0, 0, 0, 6)));
+                    Look.Add(t, Line(String.Join("  ·  ", wallet.ToArray()), Look.Mono(8.75f), Look.Ink, new Padding(0, 0, 0, 6)));
                 }
-                var updated = Look.Label("Actualizado " + LeagueText.Ago(st.Updated) + ". Se actualiza solo cada vez que LoL está abierto con esta cuenta.", true);
+                var updated = Look.Label("SYNC // " + LeagueText.Ago(st.Updated).ToUpperInvariant() + " · LECTURA LOCAL LCU.", true);
                 updated.ForeColor = Look.Faint;
-                updated.MaximumSize = new Size(440, 0); updated.Margin = new Padding(0, 14, 0, 4); Look.Add(t, updated);
+                updated.MaximumSize = new Size(460, 0); updated.Margin = new Padding(0, 12, 0, 4); Look.Add(t, updated);
             }
 
             var row = Look.Row(); row.Margin = new Padding(0, 12, 0, 0);
             string url = LeagueText.OpggUrl(st);
-            if (url != null) row.Controls.Add(Look.Button("Ver en OP.GG", delegate { Look.Run(this, delegate { System.Diagnostics.Process.Start(url); }); }, true));
-            var close = Look.Button("Cerrar", delegate { Close(); }, url == null); row.Controls.Add(close); CancelButton = close;
+            if (url != null)
+            {
+                var openOpgg = new FlatButton(FlatButton.Kind.Primary) { Text = "Ver en OP.GG", IconName = "external" };
+                openOpgg.Click += delegate { Look.Run(this, delegate { Process.Start(url); }); };
+                row.Controls.Add(openOpgg);
+            }
+            var close = Look.Button("Cerrar", delegate { Close(); }, url == null ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary); row.Controls.Add(close); CancelButton = close;
             Look.Add(t, row);
         }
     }
 
     /// <summary>
-    /// Encabezado con la firma de flitzfa.com.ar: el nombre en Plus Jakarta Sans extra negrita con punto salvia,
-    /// y debajo «en uso» en mono con el alias en Newsreader cursiva y un punto que late.
+    /// Encabezado HUD Binary Telemetry: título pixel Silkscreen en mayúsculas, bloque cursor cian,
+    /// barra de estado en vivo con LED verde pulsante y micro-telemetría hexadecimal.
     /// </summary>
     internal sealed class BrandHeader : Control
     {
-        readonly Font title = Look.Display(23f), label = Look.Mono(8.5f), alias = Look.Serif(14f);
+        readonly Font title = Look.Display(17f), label = Look.MonoBold(7.5f), aliasFont = Look.MonoBold(9f), hexFont = Look.Mono(7.25f);
+        readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Timer pulse = new Timer { Interval = 33 };
-        readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        float dpi = 96f;
         string active;
         internal string Active
         {
@@ -322,44 +322,80 @@ namespace RiftSwitch
         internal BrandHeader()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Look.Bg;
-            pulse.Tick += delegate { Invalidate(new Rectangle(0, (int)(52 * DpiScale()), (int)(40 * DpiScale()), (int)(36 * DpiScale()))); };
+            BackColor = Look.Band;
+            pulse.Tick += delegate
+            {
+                if (IsDisposed || active == null || !Visible) return;
+                if ((clock.ElapsedMilliseconds % 2000) < 1200)
+                {
+                    float s = dpi / 96f;
+                    Invalidate(new Rectangle(0, (int)(36 * s), (int)(34 * s), (int)(34 * s)));
+                }
+            };
         }
-        float DpiScale() { using (var g = CreateGraphics()) return g.DpiY / 96f; }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            using (var g = CreateGraphics()) dpi = g.DpiY;
+            if (active != null && Motion.Enabled) pulse.Start();
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+            var g = e.Graphics; g.Clear(Look.Band);
             float s = g.DpiY / 96f;
             const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-            var size = TextRenderer.MeasureText(g, "Rift Switch", title, Size.Empty, flags);
-            TextRenderer.DrawText(g, "Rift Switch", title, new Point(0, 0), Look.Ink, flags);
-            TextRenderer.DrawText(g, ".", title, new Point(size.Width, 0), Look.Accent, flags);
+            var size = TextRenderer.MeasureText(g, "RIFT SWITCH", title, Size.Empty, flags);
+            TextRenderer.DrawText(g, "RIFT SWITCH", title, new Point(0, 2), Look.Ink, flags);
+            // Bloque cursor cian estilo terminal científico.
+            using (var b = new SolidBrush(Look.Cyan))
+                g.FillRectangle(b, size.Width + 6 * s, 5 * s, 7 * s, size.Height - 8 * s);
 
-            float y = size.Height + 10 * s, dot = 8 * s, cy = y + 11 * s;
-            // Punto que late como el «disponible» de la web: un anillo que se expande y se apaga.
-            if (active != null)
+            // Micro-telemetría hexadecimal junto al título si hay ancho.
+            float hx = size.Width + 24 * s;
+            if (hx + 110 * s < Width)
             {
-                float t = (clock.ElapsedMilliseconds % 2200) / 1400f;
-                if (t < 1f && Motion.Enabled)
+                string[] bytes = { "88", "BF", "89", "C1" };
+                int litIdx = active != null ? (int)((clock.ElapsedMilliseconds / 1800) % 4) : -1;
+                for (int i = 0; i < bytes.Length; i++)
                 {
-                    float r = dot / 2 + 7 * s * Motion.Ease(t);
-                    using (var b = new SolidBrush(Motion.Alpha(Look.Accent, 0.45f * (1 - t)))) g.FillEllipse(b, 2 * s + dot / 2 - r, cy - r, r * 2, r * 2);
+                    TextRenderer.DrawText(g, bytes[i], hexFont, new Point((int)hx, (int)(8 * s)), i == litIdx ? Look.Yellow : Look.Disabled, flags);
+                    hx += 22 * s;
                 }
             }
-            using (var b = new SolidBrush(active != null ? Look.Accent : Look.Faint)) g.FillEllipse(b, 2 * s, cy - dot / 2, dot, dot);
-            int x = (int)(2 * s + dot + 10 * s);
-            string tag = active != null ? "en uso" : "ninguna cuenta en uso";
+
+            // Franja de estado 0px con LED verde pulsante.
+            float stripY = size.Height + 10 * s, stripH = 24 * s;
+            string tag = active != null ? "EN USO ::" : "IDLE ::";
             var tagSize = TextRenderer.MeasureText(g, tag, label, Size.Empty, flags);
-            TextRenderer.DrawText(g, tag, label, new Point(x, (int)(cy - tagSize.Height / 2f)), Look.Muted, flags);
-            if (active != null)
+            string display = active != null ? active.ToUpperInvariant() : "SIN CUENTA ACTIVA";
+            var valSize = TextRenderer.MeasureText(g, display, aliasFont, Size.Empty, flags);
+            float dot = 6 * s;
+            float stripW = Math.Min(Width - 2, 10 * s + dot + 8 * s + tagSize.Width + 8 * s + valSize.Width + 12 * s);
+            var strip = new RectangleF(0, stripY, Math.Max(40 * s, stripW), stripH);
+            using (var b = new SolidBrush(Look.Bg)) g.FillRectangle(b, strip);
+            using (var p = new Pen(active != null ? Look.Green : Look.Line, 1f)) g.DrawRectangle(p, strip.X, strip.Y, strip.Width, strip.Height);
+
+            float cx = strip.X + 9 * s + dot / 2f, cy = strip.Y + stripH / 2f;
+            if (active != null && Motion.Enabled)
             {
-                var aliasSize = TextRenderer.MeasureText(g, active, alias, Size.Empty, flags);
-                TextRenderer.DrawText(g, active, alias, new Rectangle(x + tagSize.Width + (int)(8 * s), (int)(cy - aliasSize.Height / 2f - 1 * s), Width - x - tagSize.Width, aliasSize.Height + 4), Look.Forest, flags | TextFormatFlags.EndEllipsis);
+                float t = (clock.ElapsedMilliseconds % 2000) / 1100f;
+                if (t < 1f)
+                {
+                    float r = dot / 2f + 5f * s * Motion.Ease(t);
+                    using (var p = new Pen(Motion.Alpha(Look.Green, 0.55f * (1f - t)), 1f))
+                        g.DrawRectangle(p, cx - r, cy - r, r * 2, r * 2);
+                }
             }
+            using (var b = new SolidBrush(active != null ? Look.Green : Look.Faint)) g.FillRectangle(b, cx - dot / 2f, cy - dot / 2f, dot, dot);
+
+            int x = (int)(cx + dot / 2f + 8 * s);
+            TextRenderer.DrawText(g, tag, label, new Point(x, (int)(cy - tagSize.Height / 2f)), active != null ? Look.Green : Look.Faint, flags);
+            int ax = x + tagSize.Width + (int)(6 * s);
+            TextRenderer.DrawText(g, display, aliasFont, new Rectangle(ax, (int)(cy - valSize.Height / 2f), Math.Max(10, (int)(strip.Right - ax - 8 * s)), valSize.Height + 2), active != null ? Look.Ink : Look.Muted, flags | TextFormatFlags.EndEllipsis);
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { pulse.Dispose(); title.Dispose(); label.Dispose(); alias.Dispose(); }
+            if (disposing) { pulse.Dispose(); title.Dispose(); label.Dispose(); aliasFont.Dispose(); hexFont.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -373,19 +409,20 @@ namespace RiftSwitch
         readonly BrandHeader brand;
         readonly DetailPanel detail = new DetailPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         readonly StatsPanel statsView = new StatsPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-        FlatButton accountsTab, statsTab;
-        TableLayoutPanel body, footer, header, filters;
+        readonly SegmentedControl navTabs, sortControl;
+        readonly FlatButton switchButton, closeRiot;
+        readonly ToolTip tips = new ToolTip();
+        TableLayoutPanel body, footer, header, filters, middle;
         FlowLayoutPanel links, filterRow;
-        Button closeRiot;
         bool wide, compact;
         readonly ContextMenuStrip cardMenu;
-        readonly Timer animation = new Timer { Interval = 33 };
-        readonly List<FlatButton> sortButtons = new List<FlatButton>();
-        readonly PillSelect tierFilter = new PillSelect { AccessibleName = "Filtrar por liga", Size = new Size(212, 36) };
+        readonly Font menuBoldFont = Look.MonoBold(9f);
+        readonly WheelFilter wheelFilter;
+        readonly Func<float, bool> busyStep;
+        readonly PillSelect tierFilter = new PillSelect { AccessibleName = "Filtrar por liga", Size = new Size(216, 34) };
         readonly Timer statsTimer = new Timer { Interval = 45000 };
         readonly StatsStore stats;
         bool collecting; DateTime fastUntil = DateTime.MinValue;
-        readonly Button switchButton;
         readonly List<Control> selectionActions = new List<Control>();
         readonly List<Control> busyLocked = new List<Control>();
         readonly NotifyIcon tray = new NotifyIcon();
@@ -400,102 +437,128 @@ namespace RiftSwitch
             store = model; startAccount = startWith;
             stats = new StatsStore(Path.GetDirectoryName(store.FilePath));
             list.StatsFor = delegate(string id) { return stats.Get(id); };
-            Look.Form(this, "Rift Switch", 560, 730); StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(460, 520);
+            Look.Form(this, "Rift Switch", 580, 740); StartPosition = FormStartPosition.CenterScreen;
+            MinimumSize = new Size(470, 540);
             RestoreWindow();
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, Padding = Padding.Empty };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Look.Bg };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); Controls.Add(root);
 
-            // Encabezado: nombre, cuenta en uso y accesos secundarios.
-            header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(28, 26, 20, 4), Margin = Padding.Empty };
+            // Encabezado HUD (#0A0A0C) con borde 1px hairline y ticks de regla.
+            header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(24, 18, 22, 12), Margin = Padding.Empty, BackColor = Look.Band };
+            header.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                float s = e.Graphics.DpiY / 96f;
+                using (var p = new Pen(Look.Line, 1f)) e.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
+                Look.DrawRulerTicks(e.Graphics, 16 * s, header.Width - 16 * s, header.Height - 1, true, s);
+            };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            brand = new BrandHeader { Height = 92, Dock = DockStyle.Fill, Margin = Padding.Empty };
-            links = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            // Pestañas de vista: cuentas o estadísticas.
-            accountsTab = (FlatButton)Look.Button("Cuentas", delegate { ShowStats(false); }, FlatButton.Kind.Quiet);
-            statsTab = (FlatButton)Look.Button("Estadísticas", delegate { ShowStats(true); }, FlatButton.Kind.Quiet);
-            accountsTab.Margin = new Padding(0, 0, 2, 0); statsTab.Margin = new Padding(0, 0, 24, 0); accountsTab.Toggled = true;
-            links.Controls.Add(accountsTab); links.Controls.Add(statsTab);
-            var settings = Look.Button("Ajustes", delegate { Configure(); }, FlatButton.Kind.Quiet); links.Controls.Add(settings); busyLocked.Add(settings);
-            var help = Look.Button("Ayuda", delegate { Help(); }, FlatButton.Kind.Quiet); help.Margin = Padding.Empty; links.Controls.Add(help);
+            brand = new BrandHeader { Height = 68, Dock = DockStyle.Fill, Margin = Padding.Empty };
+            links = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0), Anchor = AnchorStyles.Top | AnchorStyles.Right, BackColor = Look.Band };
+
+            navTabs = new SegmentedControl(false) { Margin = new Padding(0, 0, 10, 0), AccessibleName = "Vista" };
+            navTabs.SetItems(new[] {
+                new SegmentedControl.Item { Text = "Cuentas", Icon = "accounts" },
+                new SegmentedControl.Item { Text = "Estadísticas", Icon = "stats" }
+            });
+            navTabs.SelectedIndexChanged += delegate { ShowStats(navTabs.SelectedIndex == 1); };
+            links.Controls.Add(navTabs);
+
+            var settings = new FlatButton(FlatButton.Kind.Icon) { IconName = "settings", Margin = new Padding(0, 0, 6, 0), AccessibleName = "Ajustes" };
+            settings.Click += delegate { Configure(); };
+            tips.SetToolTip(settings, "Ajustes");
+            links.Controls.Add(settings); busyLocked.Add(settings);
+
+            var help = new FlatButton(FlatButton.Kind.Icon) { IconName = "help", Margin = Padding.Empty, AccessibleName = "Ayuda" };
+            help.Click += delegate { Help(); };
+            tips.SetToolTip(help, "Cómo se usa");
+            links.Controls.Add(help);
+
             header.Controls.Add(brand, 0, 0); header.Controls.Add(links, 1, 0);
             root.Controls.Add(header, 0, 0);
 
-            // Lista de cuentas.
-            var middle = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(26, 8, 22, 4), ColumnCount = 2, RowCount = 4, Margin = Padding.Empty };
+            // Lista de cuentas sobre vacío obsidiana (#000000).
+            middle = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 12, 18, 4), ColumnCount = 2, RowCount = 4, Margin = Padding.Empty, BackColor = Look.Bg };
             middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); middle.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             middle.RowStyles.Add(new RowStyle(SizeType.AutoSize)); middle.RowStyles.Add(new RowStyle(SizeType.AutoSize)); middle.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); middle.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            count = new Label { AutoSize = true, ForeColor = Look.Ink, Font = Look.Strong(13f), Margin = new Padding(0, 10, 0, 6), Text = "Cuentas" };
-            var add = Look.Button("+ Agregar cuenta", delegate { Edit(null); }, FlatButton.Kind.Secondary); add.Margin = new Padding(0, 0, 0, 6); busyLocked.Add(add);
+            count = new Label { AutoSize = true, ForeColor = Look.Ink, Font = Look.Pixel(10f), Margin = new Padding(2, 8, 0, 8), Text = "CUENTAS" };
+            var add = new FlatButton(FlatButton.Kind.Tonal) { Text = "Agregar cuenta", IconName = "plus", Margin = new Padding(0, 0, 0, 8) };
+            add.Click += delegate { Edit(null); };
+            busyLocked.Add(add);
             middle.Controls.Add(count, 0, 0); middle.Controls.Add(add, 1, 0);
-            var holder = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
+
+            var holder = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0), BackColor = Look.Bg };
             list.Dock = DockStyle.Fill; holder.Controls.Add(list);
-            empty = new Label { Text = "Todavía no hay cuentas.\n\nAgregá la primera: después vas a poder\nentrar con un doble clic.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Look.Muted, BackColor = Look.Bg, Font = Look.Body };
+            empty = new Label { Text = "SIN CUENTAS REGISTRADAS.\n\nAGREGÁ LA PRIMERA PARA ENTRAR CON DOBLE CLIC.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Look.Muted, BackColor = Look.Bg, Font = Look.Mono(8.75f) };
             holder.Controls.Add(empty); empty.BringToFront();
-            // Orden y filtro: se recuerdan entre usos.
-            var sortRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 4), Dock = DockStyle.Fill };
-            string[] sortNames = { "Mi orden", "SoloQ", "Flex", "Nivel" };
-            for (int i = 0; i < sortNames.Length; i++)
-            {
-                int mode = i;
-                var chip = (FlatButton)Look.Button(sortNames[i], delegate { SetSort(mode); }, FlatButton.Kind.Quiet);
-                chip.Margin = new Padding(0, 0, 2, 0); chip.Padding = new Padding(6, 0, 6, 0);
-                sortButtons.Add(chip); sortRow.Controls.Add(chip);
-            }
-            filterRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 4), Anchor = AnchorStyles.Right };
-            tierFilter.Margin = new Padding(0, 2, 0, 0);
+
+            sortControl = new SegmentedControl(true) { Margin = new Padding(0, 0, 0, 6), AccessibleName = "Ordenar cuentas" };
+            sortControl.SetItems(new[] {
+                new SegmentedControl.Item { Text = "Mi orden" },
+                new SegmentedControl.Item { Text = "SoloQ" },
+                new SegmentedControl.Item { Text = "Flex" },
+                new SegmentedControl.Item { Text = "Nivel" }
+            });
+            sortControl.SelectedIndexChanged += delegate { SetSort(sortControl.SelectedIndex); };
+
+            filterRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6), Anchor = AnchorStyles.Right, BackColor = Look.Bg };
+            tierFilter.Margin = Padding.Empty;
             tierFilter.SelectedChanged += delegate { SetTierFilter(); };
-            // Opciones: todas, cada liga con su emblema y sin clasificar.
-            var options = new List<PillSelect.Option> { new PillSelect.Option { Key = "", Text = "Todas las ligas" } };
-            foreach (string t in LeagueText.TierKeys)
-            {
-                string tier = t;
-                options.Add(new PillSelect.Option { Key = tier, Text = LeagueText.TierName(tier), Image = delegate { return EmblemCache.Get(tier); }, Dot = LeagueText.Color(tier) });
-            }
-            options.Add(new PillSelect.Option { Key = "UNRANKED", Text = "Sin clasificar", Dot = Look.Faint });
-            tierFilter.SetOptions(options);
+            RebuildTierOptions();
             filterRow.Controls.Add(tierFilter);
-            filters = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+            filters = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Look.Bg };
             filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); filters.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            filters.Controls.Add(sortRow, 0, 0); filters.Controls.Add(filterRow, 1, 0);
+            filters.Controls.Add(sortControl, 0, 0); filters.Controls.Add(filterRow, 1, 0);
             middle.Controls.Add(filters, 0, 1); middle.SetColumnSpan(filters, 2);
             middle.Controls.Add(holder, 0, 2); middle.SetColumnSpan(holder, 2);
-            hint = new Label { AutoSize = true, ForeColor = Look.Faint, Font = Look.Text(8.75f), Margin = new Padding(2, 4, 0, 2),
-                Text = "Doble clic para entrar. Clic derecho para ver el perfil, editar u ordenar." };
+            hint = new Label { AutoSize = true, ForeColor = Look.Faint, Font = Look.Mono(7.75f), Margin = new Padding(2, 4, 0, 4),
+                Text = "DOBLE CLIC: ENTRAR // CLIC DERECHO: PERFIL, EDITAR U ORDENAR" };
             middle.Controls.Add(hint, 0, 3); middle.SetColumnSpan(hint, 2);
-            // Cuerpo: lista a la izquierda y, si la ventana es ancha, el detalle de la cuenta a la derecha.
-            body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
+
+            body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Look.Bg };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             body.Controls.Add(middle, 0, 0); body.Controls.Add(detail, 1, 0);
             detail.Visible = false;
-            detail.OpggClicked += delegate { var url = Current == null ? null : LeagueText.OpggUrl(stats.Get(Current.Id)); if (url != null) Look.Run(this, delegate { System.Diagnostics.Process.Start(url); }); };
+            detail.OpggClicked += delegate { var url = Current == null ? null : LeagueText.OpggUrl(stats.Get(Current.Id)); if (url != null) Look.Run(this, delegate { Process.Start(url); }); };
             detail.EditClicked += delegate { if (Current != null && !busy) Edit(Current); };
             detail.ShortcutClicked += delegate { CreateShortcut(); };
-            var views = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            var views = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Look.Bg };
             statsView.Visible = false;
             views.Controls.Add(statsView); views.Controls.Add(body);
             root.Controls.Add(views, 0, 1);
 
-            // Barra inferior: acción principal y estado.
-            footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(26, 16, 26, 14), ColumnCount = 3, BackColor = Look.Band, Margin = Padding.Empty };
-            footer.Paint += delegate(object sender, PaintEventArgs e) { using (var p = new Pen(Look.Line)) e.Graphics.DrawLine(p, 0, 0, footer.Width, 0); };
+            // Barra inferior HUD (#0A0A0C) con borde 1px hairline y CTA primario blanco -> cian.
+            footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(22, 14, 22, 14), ColumnCount = 3, BackColor = Look.Band, Margin = Padding.Empty };
+            footer.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var p = new Pen(Look.Line, 1f)) e.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
+            };
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            switchButton = Look.Button("Entrar", delegate { if (busy) CancelSwitch(); else SwitchTo(Current); }, FlatButton.Kind.Primary);
-            switchButton.Dock = DockStyle.Fill; switchButton.AutoSize = false; switchButton.Height = 46; switchButton.Margin = new Padding(0, 0, 10, 0);
-            closeRiot = Look.Button("Cerrar Riot", delegate { CloseRiot(); }, FlatButton.Kind.Secondary); closeRiot.Margin = Padding.Empty; closeRiot.MinimumSize = new Size(120, 46); busyLocked.Add(closeRiot);
+            switchButton = new FlatButton(FlatButton.Kind.Primary) { Text = "Entrar", IconName = "play", Dock = DockStyle.Fill, AutoSize = false, Height = 40, Margin = new Padding(0, 0, 8, 0) };
+            switchButton.Click += delegate { if (busy) CancelSwitch(); else SwitchTo(Current); };
+            closeRiot = new FlatButton(FlatButton.Kind.Secondary) { Text = "Cerrar Riot", IconName = "power", Margin = Padding.Empty, MinimumSize = new Size(134, 40) };
+            closeRiot.Click += delegate { CloseRiot(); };
+            busyLocked.Add(closeRiot);
             footer.Controls.Add(switchButton, 0, 0); footer.SetColumnSpan(switchButton, 2); footer.Controls.Add(closeRiot, 2, 0);
-            // Altura fija: los mensajes de progreso no reacomodan la ventana (evita saltos y parpadeo).
-            status = new Label { AutoSize = false, Dock = DockStyle.Fill, Height = 22, AutoEllipsis = true, ForeColor = Look.Muted, Font = Look.Mono(8.25f), Margin = new Padding(4, 10, 0, 0),
-                Text = "Al minimizar, Rift Switch queda junto al reloj." };
+            status = new Label { AutoSize = false, Dock = DockStyle.Fill, Height = 20, AutoEllipsis = true, ForeColor = Look.Muted, Font = Look.Mono(8f), Margin = new Padding(2, 8, 0, 0),
+                Text = "SYS:OK // AL MINIMIZAR, RIFT SWITCH QUEDA EN LA BANDEJA." };
             footer.Controls.Add(status, 0, 1); footer.SetColumnSpan(status, 3);
             root.Controls.Add(footer, 0, 2);
 
-            // Menú de la tarjeta.
+            // Menú contextual de la tarjeta.
             cardMenu = Look.Menu(); cardMenu.ShowCheckMargin = false;
-            cardMenu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs e) { if (Current == null || busy) { e.Cancel = true; return; } BuildCardMenu(); };
+            cardMenu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs e)
+            {
+                if (Current == null || busy) { e.Cancel = true; return; }
+                Motion.SuspendUpdate = true;
+                BuildCardMenu();
+            };
+            cardMenu.Closed += delegate { Motion.SuspendUpdate = false; };
             list.ContextMenuStrip = cardMenu;
+            wheelFilter = new WheelFilter(this);
+            Application.AddMessageFilter(wheelFilter);
             list.SelectedIndexChanged += delegate { UpdateSelection(); UpdateDetail(); };
             list.DoubleClick += delegate { if (Current != null && !busy) SwitchTo(Current); };
             list.KeyDown += delegate(object sender, KeyEventArgs e)
@@ -510,11 +573,18 @@ namespace RiftSwitch
             };
             statsTimer.Tick += delegate { PollStats(); }; statsTimer.Start();
             Shown += delegate { list.Reveal(); PollStats(); FetchMissingIcons(); };
-            animation.Tick += delegate { list.BusyPhase = (list.BusyPhase + 0.036f) % 1f; list.InvalidateBusy(); };
+            busyStep = delegate(float dt)
+            {
+                if (IsDisposed || !busy || list.BusyId == null) return false;
+                list.BusyPhase = (list.BusyPhase + dt * 0.001f) % 1f;
+                list.InvalidateBusy();
+                return true;
+            };
 
             tray.Icon = Icon; tray.Text = "Rift Switch"; tray.ContextMenuStrip = trayMenu; tray.Visible = true;
             tray.DoubleClick += delegate { ShowFromTray(); };
-            trayMenu.Opening += delegate { BuildTrayMenu(); };
+            trayMenu.Opening += delegate { Motion.SuspendUpdate = true; BuildTrayMenu(); };
+            trayMenu.Closed += delegate { Motion.SuspendUpdate = false; };
             Resize += delegate { if (WindowState == FormWindowState.Minimized) { Hide(); return; } UpdateLayoutMode(); };
             Shown += delegate { UpdateLayoutMode(); };
             Shown += delegate { list.Focus(); };
@@ -526,7 +596,7 @@ namespace RiftSwitch
                 RememberWindow();
                 if (!clipboard.Clear()) { e.Cancel = true; SetStatus("Portapapeles ocupado. Esperá un momento antes de cerrar."); }
             };
-            FormClosed += delegate { SystemEvents.SessionSwitch -= SessionChanged; clipboard.Dispose(); animation.Dispose(); statsTimer.Dispose(); tray.Visible = false; tray.Dispose(); trayMenu.Dispose(); cardMenu.Dispose(); };
+            FormClosed += delegate { Application.RemoveMessageFilter(wheelFilter); SystemEvents.SessionSwitch -= SessionChanged; clipboard.Dispose(); statsTimer.Dispose(); tips.Dispose(); menuBoldFont.Dispose(); tray.Visible = false; tray.Dispose(); trayMenu.Dispose(); cardMenu.Dispose(); };
             Shown += delegate
             {
                 if (startAccount == null) return;
@@ -537,29 +607,61 @@ namespace RiftSwitch
             RefreshAccounts(store.Data.ActiveAccountId);
         }
 
+        void RebuildTierOptions()
+        {
+            var options = new List<PillSelect.Option> { new PillSelect.Option { Key = "", Text = "Todas las ligas" } };
+            foreach (string t in LeagueText.TierKeys)
+            {
+                string tier = t;
+                options.Add(new PillSelect.Option { Key = tier, Text = LeagueText.TierName(tier), Image = delegate { return EmblemCache.Get(tier); }, Dot = Look.TierColor(tier) });
+            }
+            options.Add(new PillSelect.Option { Key = "UNRANKED", Text = "Sin clasificar", Dot = Look.Faint });
+            tierFilter.SetOptions(options);
+        }
+
+        sealed class WheelFilter : IMessageFilter
+        {
+            readonly MainForm form;
+            internal WheelFilter(MainForm owner) { form = owner; }
+            public bool PreFilterMessage(ref Message m)
+            {
+                if (m.Msg != 0x020A || form.IsDisposed || !form.Visible) return false;
+                if (Form.ActiveForm != null && Form.ActiveForm != form) return false;
+                int delta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+                if (delta == 0) return false;
+                Point pt = Cursor.Position;
+                if (form.statsView.Visible && form.statsView.RectangleToScreen(form.statsView.ClientRectangle).Contains(pt))
+                { form.statsView.ScrollWheel(delta); return true; }
+                if (form.detail.Visible && form.detail.RectangleToScreen(form.detail.ClientRectangle).Contains(pt))
+                { form.detail.ScrollWheel(delta); return true; }
+                if (form.list.Visible && form.list.RectangleToScreen(form.list.ClientRectangle).Contains(pt))
+                { form.list.ScrollWheel(delta); return true; }
+                return false;
+            }
+        }
+
         void BuildCardMenu()
         {
             cardMenu.Items.Clear();
             var a = Current;
-            var enter = new ToolStripMenuItem(a.Id == store.Data.ActiveAccountId ? "Abrir Riot con esta cuenta" : "Entrar con esta cuenta", null, delegate { SwitchTo(Current); });
-            enter.Font = new Font(enter.Font, FontStyle.Bold); enter.ShortcutKeyDisplayString = "Enter";
+            var enter = new ToolStripMenuItem(a.Id == store.Data.ActiveAccountId ? "ABRIR RIOT CON ESTA CUENTA" : "ENTRAR CON ESTA CUENTA", null, delegate { SwitchTo(Current); });
+            enter.Font = menuBoldFont; enter.ShortcutKeyDisplayString = "Enter";
             cardMenu.Items.Add(enter);
-            cardMenu.Items.Add(new ToolStripMenuItem("Ver perfil y rangos…", null, delegate { ShowProfile(Current); }) { ShortcutKeyDisplayString = "Espacio" });
+            cardMenu.Items.Add(new ToolStripMenuItem("VER PERFIL Y RANGOS…", null, delegate { ShowProfile(Current); }) { ShortcutKeyDisplayString = "Espacio" });
             string url = LeagueText.OpggUrl(stats.Get(a.Id));
-            cardMenu.Items.Add(new ToolStripMenuItem("Abrir en OP.GG", null, delegate { Look.Run(this, delegate { System.Diagnostics.Process.Start(url); }); }) { Enabled = url != null });
+            cardMenu.Items.Add(new ToolStripMenuItem("ABRIR EN OP.GG", null, delegate { Look.Run(this, delegate { Process.Start(url); }); }) { Enabled = url != null });
             cardMenu.Items.Add(new ToolStripSeparator());
-            cardMenu.Items.Add(new ToolStripMenuItem("Editar…", null, delegate { Edit(Current); }) { ShortcutKeyDisplayString = "F2" });
+            cardMenu.Items.Add(new ToolStripMenuItem("EDITAR…", null, delegate { Edit(Current); }) { ShortcutKeyDisplayString = "F2" });
             int index = store.Data.Accounts.IndexOf(a);
             bool manual = store.Data.SortMode == 0 && String.IsNullOrEmpty(store.Data.TierFilter);
-            cardMenu.Items.Add(new ToolStripMenuItem("Subir", null, delegate { MoveAccount(-1); }) { Enabled = manual && index > 0, ShortcutKeyDisplayString = "Alt+↑" });
-            cardMenu.Items.Add(new ToolStripMenuItem("Bajar", null, delegate { MoveAccount(1); }) { Enabled = manual && index < store.Data.Accounts.Count - 1, ShortcutKeyDisplayString = "Alt+↓" });
-            cardMenu.Items.Add(new ToolStripMenuItem("Crear acceso directo en el escritorio", null, delegate { CreateShortcut(); }));
-            cardMenu.Items.Add(new ToolStripMenuItem("Ingreso asistido…", null, delegate { Assist(); }));
+            cardMenu.Items.Add(new ToolStripMenuItem("SUBIR", null, delegate { MoveAccount(-1); }) { Enabled = manual && index > 0, ShortcutKeyDisplayString = "Alt+↑" });
+            cardMenu.Items.Add(new ToolStripMenuItem("BAJAR", null, delegate { MoveAccount(1); }) { Enabled = manual && index < store.Data.Accounts.Count - 1, ShortcutKeyDisplayString = "Alt+↓" });
+            cardMenu.Items.Add(new ToolStripMenuItem("CREAR ACCESO DIRECTO", null, delegate { CreateShortcut(); }));
+            cardMenu.Items.Add(new ToolStripMenuItem("INGRESO ASISTIDO…", null, delegate { Assist(); }));
             cardMenu.Items.Add(new ToolStripSeparator());
-            cardMenu.Items.Add(new ToolStripMenuItem("Eliminar…", null, delegate { Delete(); }) { Tag = "danger", ShortcutKeyDisplayString = "Supr" });
+            cardMenu.Items.Add(new ToolStripMenuItem("ELIMINAR…", null, delegate { Delete(); }) { Tag = "danger", ShortcutKeyDisplayString = "Supr" });
         }
 
-        // ---- ISwitchHost (se llama desde el hilo del cambio) ----
         public void Progress(string text)
         {
             if (IsDisposed) return;
@@ -598,21 +700,21 @@ namespace RiftSwitch
             foreach (var a in store.Data.Accounts)
             {
                 var account = a;
-                var item = new ToolStripMenuItem(account.Alias + (String.IsNullOrEmpty(account.Game) ? "" : "  (" + Games.Short(account.Game) + ")"));
+                var item = new ToolStripMenuItem((account.Alias + (String.IsNullOrEmpty(account.Game) ? "" : " [" + Games.Short(account.Game) + "]")).ToUpperInvariant());
                 item.Checked = account.Id == store.Data.ActiveAccountId; item.Enabled = !busy;
                 item.Click += delegate { SwitchTo(account); };
                 trayMenu.Items.Add(item);
             }
             if (store.Data.Accounts.Count > 0) trayMenu.Items.Add(new ToolStripSeparator());
-            if (running != null) trayMenu.Items.Add(new ToolStripMenuItem("Cancelar cambio", null, delegate { CancelSwitch(); }));
-            var close = new ToolStripMenuItem("Cerrar Riot"); close.Enabled = !busy; close.Click += delegate { CloseRiot(); }; trayMenu.Items.Add(close);
-            trayMenu.Items.Add(new ToolStripMenuItem("Abrir Rift Switch", null, delegate { ShowFromTray(); }));
-            trayMenu.Items.Add(new ToolStripMenuItem("Salir", null, delegate { if (busy) { tray.ShowBalloonTip(3000, "Rift Switch", "Esperá a que termine el cambio de cuenta.", ToolTipIcon.Info); return; } exiting = true; Close(); }));
+            if (running != null) trayMenu.Items.Add(new ToolStripMenuItem("CANCELAR CAMBIO", null, delegate { CancelSwitch(); }));
+            var close = new ToolStripMenuItem("CERRAR RIOT"); close.Enabled = !busy; close.Click += delegate { CloseRiot(); }; trayMenu.Items.Add(close);
+            trayMenu.Items.Add(new ToolStripMenuItem("ABRIR RIFT SWITCH", null, delegate { ShowFromTray(); }));
+            trayMenu.Items.Add(new ToolStripMenuItem("SALIR", null, delegate { if (busy) { tray.ShowBalloonTip(3000, "Rift Switch", "Esperá a que termine el cambio de cuenta.", ToolTipIcon.Info); return; } exiting = true; Close(); }) { Tag = "danger" });
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x004A) // WM_COPYDATA desde otra instancia (acceso directo).
+            if (m.Msg == 0x004A)
             {
                 var data = (CopyData)Marshal.PtrToStructure(m.LParam, typeof(CopyData));
                 if (data.dwData == (IntPtr)CopyDataTag)
@@ -640,11 +742,11 @@ namespace RiftSwitch
         void AddAction(FlowLayoutPanel row, string name, EventHandler action) { var b = Look.Button(name, action, false); row.Controls.Add(b); selectionActions.Add(b); }
         void SetStatus(string message)
         {
-            if (status.Text == message) return;
-            status.Text = message;
-            if (Motion.Enabled) Motion.Play(260, delegate(float t) { if (!status.IsDisposed) status.ForeColor = Motion.Mix(Look.Band, Look.Muted, t); });
+            string upper = (message ?? "").ToUpperInvariant();
+            if (status.Text == upper) return;
+            status.Text = upper;
+            if (Motion.Enabled) Motion.Play(140, delegate(float t) { if (!status.IsDisposed) status.ForeColor = Motion.Mix(Look.Cyan, Look.Muted, t); });
         }
-        /// <summary>Cola usada por el filtro de liga: Flex si se ordena por Flex, si no SoloQ.</summary>
         bool FilterOnFlex { get { return store.Data.SortMode == 2; } }
         RankInfo QueueOf(Account a, bool flex) { var st = stats.Get(a.Id); return st == null ? null : flex ? st.Flex : st.Solo; }
         List<Account> View()
@@ -656,7 +758,7 @@ namespace RiftSwitch
                 view = view.Where(a =>
                 {
                     var r = QueueOf(a, flex);
-                    if (stats.Get(a.Id) == null) return false; // Sin datos: no se sabe su liga.
+                    if (stats.Get(a.Id) == null) return false;
                     return tier == "UNRANKED" ? (r == null || !r.Ranked) : (r != null && r.Ranked && String.Equals(r.Tier, tier, StringComparison.OrdinalIgnoreCase));
                 });
             var order = store.Data.Accounts;
@@ -691,7 +793,7 @@ namespace RiftSwitch
         }
         void UpdateFilterControls()
         {
-            for (int i = 0; i < sortButtons.Count; i++) sortButtons[i].Toggled = store.Data.SortMode == i;
+            sortControl.SelectedIndex = Math.Max(0, Math.Min(3, store.Data.SortMode));
             tierFilter.Caption = FilterOnFlex ? "flex" : "soloq";
             tierFilter.SelectedKey = store.Data.TierFilter ?? "";
         }
@@ -700,12 +802,11 @@ namespace RiftSwitch
         {
             var view = View();
             list.ActiveId = store.Data.ActiveAccountId; list.Sessions = SessionVault.All();
-            // Con reveal, las tarjetas se deslizan a su nuevo lugar en vez de saltar.
             list.SetItems(view, selected, reveal);
             int total = store.Data.Accounts.Count;
-            empty.Text = total == 0 ? "Todavía no hay cuentas.\n\nAgregá la primera: después vas a poder\nentrar con un doble clic." : "Ninguna cuenta coincide con el filtro.\n\nElegí «Todas» en la liga para verlas de nuevo.";
+            empty.Text = total == 0 ? "SIN CUENTAS REGISTRADAS.\n\nAGREGÁ LA PRIMERA PARA ENTRAR CON DOBLE CLIC." : "NINGUNA CUENTA COINCIDE CON EL FILTRO.\n\nELEGÍ «TODAS LAS LIGAS» PARA VERLAS.";
             empty.Visible = list.Count == 0; hint.Visible = list.Count > 0;
-            count.Text = list.Count == total ? (total == 1 ? "1 cuenta" : total + " cuentas") : list.Count + " de " + total + " cuentas";
+            count.Text = list.Count == total ? ("CUENTAS [" + total.ToString("D2") + "]") : ("CUENTAS [" + list.Count.ToString("D2") + "/" + total.ToString("D2") + "]");
             UpdateFilterControls(); UpdateSelection(); UpdateNowPlaying(); UpdateDetail();
         }
         void UpdateDetail()
@@ -713,13 +814,11 @@ namespace RiftSwitch
             var a = Current;
             detail.Display(a, a == null ? null : stats.Get(a.Id), a != null && a.Id == store.Data.ActiveAccountId, a != null && list.Sessions.Contains(a.Id));
         }
-        /// <summary>Con la ventana ancha aparece el panel de detalle; en angosta, la lista ocupa todo.</summary>
         void UpdateLayoutMode()
         {
             if (body == null) return;
             float s; using (var g = CreateGraphics()) s = g.DpiX / 96f;
-            // Angosta: las pestañas bajan debajo del título y el filtro de liga debajo del orden, para que nada se pise.
-            bool small = ClientSize.Width < 700 * s;
+            bool small = ClientSize.Width < 730 * s;
             if (small != compact)
             {
                 compact = small;
@@ -727,7 +826,7 @@ namespace RiftSwitch
                 header.SetCellPosition(links, new TableLayoutPanelCellPosition(compact ? 0 : 1, compact ? 1 : 0));
                 header.SetColumnSpan(brand, compact ? 2 : 1);
                 links.Anchor = compact ? AnchorStyles.Top | AnchorStyles.Left : AnchorStyles.Top | AnchorStyles.Right;
-                links.Margin = compact ? new Padding(0, 0, 0, 6) : new Padding(0, 6, 0, 0);
+                links.Margin = compact ? new Padding(0, 8, 0, 2) : new Padding(0, 4, 0, 0);
                 filters.SetCellPosition(filterRow, new TableLayoutPanelCellPosition(compact ? 0 : 1, compact ? 1 : 0));
                 filterRow.Anchor = compact ? AnchorStyles.Left : AnchorStyles.Right;
                 filters.ResumeLayout(true); header.ResumeLayout(true);
@@ -740,29 +839,27 @@ namespace RiftSwitch
             body.ColumnStyles[1].Width = wide ? width : 0;
             detail.Visible = wide;
             body.ResumeLayout(true);
-            // Barra inferior: en angosta, botón a lo ancho y estado abajo; en ancha, estado a la izquierda y botones a la derecha.
             footer.SuspendLayout();
             if (wide)
             {
                 footer.SetCellPosition(status, new TableLayoutPanelCellPosition(0, 0)); footer.SetColumnSpan(status, 1);
-                status.Margin = new Padding(2, 14, 12, 0);
-                footer.SetCellPosition(closeRiot, new TableLayoutPanelCellPosition(1, 0)); closeRiot.Margin = new Padding(0, 0, 10, 0);
+                status.Margin = new Padding(2, 11, 12, 0);
+                footer.SetCellPosition(closeRiot, new TableLayoutPanelCellPosition(1, 0)); closeRiot.Margin = new Padding(0, 0, 8, 0);
                 footer.SetCellPosition(switchButton, new TableLayoutPanelCellPosition(2, 0)); footer.SetColumnSpan(switchButton, 1);
-                switchButton.Dock = DockStyle.None; switchButton.Width = (int)(380 * s); switchButton.Margin = Padding.Empty;
+                switchButton.Dock = DockStyle.None; switchButton.Width = (int)(360 * s); switchButton.Margin = Padding.Empty;
             }
             else
             {
                 footer.SetCellPosition(switchButton, new TableLayoutPanelCellPosition(0, 0)); footer.SetColumnSpan(switchButton, 2);
-                switchButton.Dock = DockStyle.Fill; switchButton.Margin = new Padding(0, 0, 10, 0);
+                switchButton.Dock = DockStyle.Fill; switchButton.Margin = new Padding(0, 0, 8, 0);
                 footer.SetCellPosition(closeRiot, new TableLayoutPanelCellPosition(2, 0)); closeRiot.Margin = Padding.Empty;
                 footer.SetCellPosition(status, new TableLayoutPanelCellPosition(0, 1)); footer.SetColumnSpan(status, 3);
-                status.Margin = new Padding(4, 10, 0, 0);
+                status.Margin = new Padding(2, 8, 0, 0);
             }
             footer.ResumeLayout(true);
-            hint.Text = wide ? "Doble clic para entrar. Flechas para moverte, clic derecho para más opciones." : "Doble clic para entrar. Clic derecho para ver el perfil, editar u ordenar.";
+            hint.Text = wide ? "DOBLE CLIC: ENTRAR // FLECHAS: NAVEGAR // CLIC DERECHO: ACCIONES" : "DOBLE CLIC: ENTRAR // CLIC DERECHO: PERFIL, EDITAR U ORDENAR";
             if (wide) UpdateDetail();
         }
-        /// <summary>Recupera tamaño y estado guardados; la primera vez, ancho si la pantalla da.</summary>
         void RestoreWindow()
         {
             var area = Screen.PrimaryScreen.WorkingArea;
@@ -770,8 +867,8 @@ namespace RiftSwitch
             if (w < MinimumSize.Width || h < MinimumSize.Height || w > area.Width || h > area.Height)
             {
                 float s; using (var g = CreateGraphics()) s = g.DpiX / 96f;
-                w = area.Width >= 1300 * s ? (int)(1180 * s) : Size.Width;
-                h = Math.Min(area.Height - 40, (int)(800 * s));
+                w = area.Width >= 1300 * s ? (int)(1200 * s) : Size.Width;
+                h = Math.Min(area.Height - 40, (int)(820 * s));
             }
             Size = new Size(w, h);
             if (store.Data.WindowMaximized) WindowState = FormWindowState.Maximized;
@@ -789,13 +886,14 @@ namespace RiftSwitch
             foreach (var c in selectionActions) c.Enabled = Current != null && !busy;
             foreach (var c in busyLocked) c.Enabled = !busy;
             switchButton.Enabled = busy ? running != null : Current != null;
+            switchButton.IconName = busy ? "stop" : "play";
             switchButton.Text = busy ? (running != null ? "Cancelar cambio" : "Cerrando Riot…") : Current == null ? "Elegí una cuenta" :
-                Current.Id == store.Data.ActiveAccountId ? "Abrir Riot con " + Current.Alias : "Entrar con " + Current.Alias;
+                Current.Id == store.Data.ActiveAccountId ? "Abrir Riot · " + Current.Alias : "Entrar · " + Current.Alias;
         }
         void SetBusy(bool value)
         {
             busy = value;
-            if (!busy) { list.BusyId = null; list.BusyText = null; animation.Stop(); list.Invalidate(); }
+            if (!busy) { list.BusyId = null; list.BusyText = null; list.Invalidate(); }
             UpdateSelection();
         }
         void UpdateNowPlaying()
@@ -822,14 +920,14 @@ namespace RiftSwitch
                 if (GameGuard.LeagueClientRunning() && !store.Data.SkipLeagueCloseConfirm && account.Id != store.Data.ActiveAccountId)
                 {
                     if (!Visible) ShowFromTray();
-                    if (!Dialog.Confirm(this, "¿Cerrar el cliente de LoL?", "Para entrar con " + account.Alias + " hay que cerrar League of Legends. Si estás en selección de campeones, cuenta como abandono.", "Cerrar y cambiar", "Ahora no", false)) return;
+                    if (!Dialog.Confirm(this, "¿CERRAR EL CLIENTE DE LOL?", "Para entrar con " + account.Alias + " hay que cerrar League of Legends. Si estás en selección de campeones, cuenta como abandono.", "Cerrar y cambiar", "Ahora no", false)) return;
                 }
             }
             catch (Exception ex) { if (!Visible) ShowFromTray(); Look.Error(this, ex); return; }
 
             SwitchOutcome outcome = SwitchOutcome.NeedsManual; Exception failure = null;
             var engine = new SwitchEngine(this, path, !store.Data.DisableAutoType, new List<Account>(store.Data.Accounts), store.Data.ActiveAccountId);
-            running = engine; list.BusyId = account.Id; list.BusyText = "Preparando…"; list.BusyPhase = 0; animation.Start(); SetBusy(true);
+            running = engine; list.BusyId = account.Id; list.BusyText = "Preparando…"; list.BusyPhase = 0; SetBusy(true); Motion.Run(busyStep);
             try
             {
                 await Task.Run(delegate { RiotClient.Verify(path); });
@@ -842,7 +940,7 @@ namespace RiftSwitch
             if (failure != null) { if (!Visible) ShowFromTray(); SetStatus("No se completó el cambio."); Look.Error(this, failure); return; }
             if (outcome == SwitchOutcome.LoggedIn)
             {
-                SetStatus("Listo: entraste con " + account.Alias + ".");
+                SetStatus("OK :: sesión activa -> " + account.Alias);
                 list.Flash(account.Id);
                 fastUntil = DateTime.Now.AddMinutes(4); statsTimer.Interval = 5000;
                 if (!Visible) tray.ShowBalloonTip(3000, "Rift Switch", "Entraste con " + account.Alias + ".", ToolTipIcon.Info);
@@ -853,7 +951,6 @@ namespace RiftSwitch
             Assist(account);
         }
 
-        /// <summary>Íconos de cuentas con datos pero sin imagen guardada: se bajan de Data Dragon en segundo plano.</summary>
         async void FetchMissingIcons()
         {
             if (EmblemCache.Missing())
@@ -870,17 +967,15 @@ namespace RiftSwitch
             FetchGameArt();
         }
 
-        /// <summary>Alterna entre la lista de cuentas y las estadísticas, con un fundido corto.</summary>
         void ShowStats(bool show)
         {
             if (statsView.Visible == show) return;
-            accountsTab.Toggled = !show; statsTab.Toggled = show;
+            navTabs.SelectedIndex = show ? 1 : 0;
             if (show) statsView.SetData(store.Data.Accounts, delegate(string id) { return stats.Get(id); }, store.Data.ActiveAccountId);
             statsView.Visible = show; body.Visible = !show;
             if (show) { statsView.Animate(); statsView.Focus(); } else { list.Reveal(); list.Focus(); }
         }
 
-        /// <summary>Retratos de campeones, esencia azul, RP y honor que falten; completa el número de campeón en datos viejos.</summary>
         async void FetchGameArt()
         {
             var all = store.Data.Accounts.Select(a => stats.Get(a.Id)).Where(st => st != null).ToList();
@@ -921,7 +1016,6 @@ namespace RiftSwitch
             using (var f = new ProfileForm(a, stats.Get(a.Id))) f.ShowDialog(this);
         }
 
-        /// <summary>Si el cliente de LoL está abierto, lee los datos de la cuenta que tiene adentro. Solo lectura, local.</summary>
         async void PollStats()
         {
             if (collecting || busy) return;
@@ -938,7 +1032,6 @@ namespace RiftSwitch
                     if (collected != null)
                     {
                         IconCache.FromClient(lcu, collected.IconId);
-                        // Retratos y monedas desde el cliente abierto, sin pasar por internet.
                         var art = new List<string> { GameArt.BlueEssence, GameArt.RiotPoints, GameArt.Honor(Math.Max(0, collected.HonorLevel)) };
                         foreach (var c in collected.TopChampions) if (c.Id > 0) art.Add(GameArt.Champion(c.Id));
                         GameArt.FetchMany(art, lcu);
@@ -963,7 +1056,7 @@ namespace RiftSwitch
             result.AccountId = owner.Id;
             stats.Put(result);
             fastUntil = DateTime.MinValue; statsTimer.Interval = 45000;
-            if (busy) { list.Invalidate(); UpdateDetail(); } else RefreshAccounts(Current == null ? null : Current.Id); // El orden puede cambiar con el nuevo rango.
+            if (busy) { list.Invalidate(); UpdateDetail(); } else RefreshAccounts(Current == null ? null : Current.Id);
             if (statsView.Visible) statsView.SetData(store.Data.Accounts, delegate(string id) { return stats.Get(id); }, store.Data.ActiveAccountId);
         }
 
@@ -978,7 +1071,7 @@ namespace RiftSwitch
             if (busy) return;
             SetBusy(true);
             var engine = new SwitchEngine(this, null, false, new List<Account>(store.Data.Accounts), store.Data.ActiveAccountId);
-            try { await Task.Run(delegate { engine.CloseAndSave(false); }); SetStatus("Riot cerrado. La sesión quedó guardada."); }
+            try { await Task.Run(delegate { engine.CloseAndSave(false); }); SetStatus("Riot cerrado. Sesión guardada."); }
             catch (Exception ex) { Look.Error(this, ex); }
             finally { SetBusy(false); RefreshAccounts(Current == null ? null : Current.Id); }
         }
@@ -991,21 +1084,21 @@ namespace RiftSwitch
                     if (account != null)
                     {
                         var updated = store.Data.Accounts.FirstOrDefault(x => x.Id == account.Id);
-                        if (updated != null && updated.Puuid == null && account.Puuid != null) stats.Remove(account.Id); // Cambió el usuario: los datos eran de otra cuenta.
+                        if (updated != null && updated.Puuid == null && account.Puuid != null) stats.Remove(account.Id);
                     }
                     RefreshAccounts(account == null ? store.Data.Accounts.Last().Id : account.Id);
                 }
         }
         void MoveAccount(int delta)
         {
-            if (store.Data.SortMode != 0 || !String.IsNullOrEmpty(store.Data.TierFilter)) { SetStatus("Para ordenar a mano, elegí «Mi orden» y la liga «Todas»."); return; }
+            if (store.Data.SortMode != 0 || !String.IsNullOrEmpty(store.Data.TierFilter)) { SetStatus("Para ordenar a mano, elegí «Mi orden» y «Todas las ligas»."); return; }
             MoveAccountManual(delta);
         }
         void MoveAccountManual(int delta) { Look.Run(this, delegate { if (Current == null) return; string id = Current.Id; store.Move(Current, delta); RefreshAccounts(id, true); }); }
         void Delete()
         {
             var a = Current; if (a == null) return;
-            if (!Dialog.Confirm(this, "¿Eliminar " + a.Alias + "?", "Se borran de este equipo su contraseña, su sesión guardada y sus estadísticas. Tu cuenta de Riot no se toca.", "Eliminar", "Cancelar", true)) return;
+            if (!Dialog.Confirm(this, "¿ELIMINAR " + a.Alias.ToUpperInvariant() + "?", "Se borran de este equipo su contraseña, su sesión guardada y sus estadísticas. Tu cuenta de Riot no se toca.", "Eliminar", "Cancelar", true)) return;
             Look.Run(this, delegate
             {
                 store.Remove(a);
@@ -1023,7 +1116,7 @@ namespace RiftSwitch
                 string safe = new string(a.Alias.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim();
                 string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Riot · " + safe + ".lnk");
                 Shortcut.Create(file, Application.ExecutablePath, "--cuenta " + a.Id, "Entrar a Riot con " + a.Alias);
-                SetStatus("Acceso directo creado en el escritorio: «Riot · " + safe + "».");
+                SetStatus("Acceso directo creado: «Riot · " + safe + "».");
             });
         }
         void Assist() { Assist(Current); }
@@ -1045,11 +1138,12 @@ namespace RiftSwitch
         {
             using (var f = new Form())
             {
-                Look.Form(f, "Ajustes", 540, 500); f.MaximizeBox = false;
-                var t = Look.Stack(f, 28);
-                Look.Add(t, Look.Heading("Ajustes", 17));
-                var autoType = new CheckBox { Text = "Si la sesión guardada venció, escribir usuario y contraseña solo", AutoSize = true, Checked = !store.Data.DisableAutoType };
-                var skipAsk = new CheckBox { Text = "Cerrar el cliente de LoL sin preguntar", AutoSize = true, Checked = store.Data.SkipLeagueCloseConfirm, Margin = new Padding(0, 4, 0, 12) };
+                Look.Form(f, "AJUSTES", 560, 500); f.MaximizeBox = false;
+                var t = Look.Stack(f, 24);
+                Look.Add(t, Look.Heading("AJUSTES", 16));
+
+                var autoType = new ExpressiveSwitch("Si la sesión venció, escribir usuario y contraseña solo", !store.Data.DisableAutoType);
+                var skipAsk = new ExpressiveSwitch("Cerrar el cliente de LoL sin preguntar", store.Data.SkipLeagueCloseConfirm);
                 EventHandler saveFlags = delegate
                 {
                     bool oldType = store.Data.DisableAutoType, oldAsk = store.Data.SkipLeagueCloseConfirm;
@@ -1058,16 +1152,18 @@ namespace RiftSwitch
                 };
                 autoType.CheckedChanged += saveFlags; skipAsk.CheckedChanged += saveFlags;
                 Look.Add(t, autoType); Look.Add(t, skipAsk);
+
                 Look.Add(t, Look.FieldLabel("Ejecutable de Riot Client"));
-                var path = new TextBox { Text = RiotClient.Detect(store.Data.RiotPath) ?? "", ReadOnly = true, AccessibleName = "Ruta del cliente" }; Look.Add(t, path);
+                var path = new TextBox { Text = RiotClient.Detect(store.Data.RiotPath) ?? "", ReadOnly = true, AccessibleName = "Ruta del cliente" };
+                Look.Add(t, new ExpressiveInput(path));
                 Look.Add(t, Look.Label("Se comprueba la firma de Riot antes de abrirlo.", true));
                 var row = Look.Row();
                 row.Controls.Add(Look.Button("Elegir archivo…", delegate
                 {
                     using (var picker = new OpenFileDialog { Filter = "Riot Client|RiotClientServices.exe", CheckFileExists = true, Title = "Elegí RiotClientServices.exe" })
                         if (picker.ShowDialog(f) == DialogResult.OK) path.Text = picker.FileName;
-                }, false));
-                var verify = Look.Button("Verificar y guardar", null, true);
+                }, FlatButton.Kind.Secondary));
+                var verify = Look.Button("Verificar y guardar", null, FlatButton.Kind.Primary);
                 var result = Look.Label("", true);
                 verify.Click += async delegate
                 {
@@ -1077,7 +1173,7 @@ namespace RiftSwitch
                         string version = await Task.Run(delegate { return RiotClient.Verify(candidate); });
                         string old = store.Data.RiotPath; store.Data.RiotPath = candidate;
                         try { store.Save(); } catch { store.Data.RiotPath = old; throw; }
-                        result.Text = "Firma de Riot válida. Versión " + version + ". Ruta guardada.";
+                        result.Text = "FIRMA VÁLIDA :: v" + version + " · RUTA GUARDADA.";
                     }
                     catch (Exception ex) { Look.Error(f, ex); }
                     finally { if (!f.IsDisposed) verify.Enabled = true; }
@@ -1086,10 +1182,10 @@ namespace RiftSwitch
                 var tools = Look.Row();
                 tools.Controls.Add(Look.Button("Ver registro", delegate
                 {
-                    Look.Run(f, delegate { if (!File.Exists(Log.FilePath)) throw new InvalidOperationException("Todavía no hay registro."); System.Diagnostics.Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); });
-                }, false));
-                tools.Controls.Add(Look.Button("Credenciales", delegate { Credentials(); }, false));
-                var close = Look.Button("Listo", delegate { f.Close(); }, true); tools.Controls.Add(close); f.CancelButton = close;
+                    Look.Run(f, delegate { if (!File.Exists(Log.FilePath)) throw new InvalidOperationException("Todavía no hay registro."); Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); });
+                }, FlatButton.Kind.Secondary));
+                tools.Controls.Add(Look.Button("Credenciales", delegate { Credentials(); }, FlatButton.Kind.Secondary));
+                var close = Look.Button("Listo", delegate { f.Close(); }, FlatButton.Kind.Primary); tools.Controls.Add(close); f.CancelButton = close;
                 Look.Add(t, tools);
                 f.ShowDialog(this);
             }
@@ -1103,19 +1199,19 @@ namespace RiftSwitch
                 string message = "Credenciales de Rift Switch: " + own.Count + "\nCuentas sin contraseña disponible: " + missing + "\nCredenciales huérfanas: " + orphan.Count +
                     "\nSesiones guardadas: " + SessionVault.All().Count +
                     "\n\nPara cambiar una contraseña: seleccioná la cuenta > Editar.\nPara eliminarla: seleccioná la cuenta > Eliminar.\nSolo se consultan entradas RiftSwitch/account/.";
-                if (orphan.Count == 0) Dialog.Info(this, "Credenciales", message);
-                else if (Dialog.Confirm(this, "Credenciales", message + "\n\n¿Limpiar las credenciales huérfanas de Rift Switch?", "Limpiar", "Dejar como están", true))
+                if (orphan.Count == 0) Dialog.Info(this, "CREDENCIALES", message);
+                else if (Dialog.Confirm(this, "CREDENCIALES", message + "\n\n¿Limpiar las credenciales huérfanas de Rift Switch?", "Limpiar", "Dejar como están", true))
                 { foreach (string id in orphan) Vault.Delete(id); SetStatus("Credenciales huérfanas eliminadas."); }
             });
         }
         void Help()
         {
-            Dialog.Guide(this, "Cómo se usa", new[] {
+            Dialog.Guide(this, "CÓMO SE USA", new[] {
                 new[] { "Cambiar de cuenta", "Doble clic en una tarjeta, Enter o el menú del ícono junto al reloj. Rift Switch cierra Riot, guarda la sesión de la cuenta que estaba y abre Riot ya adentro con la nueva. Si elegiste un juego para esa cuenta, lo abre también." },
                 new[] { "Primera vez con cada cuenta", "Sin sesión guardada, Rift Switch escribe usuario y contraseña en el formulario de Riot. Si aparece captcha o código, completalo vos y dejá marcado «Stay signed in». Desde ahí entra directo." },
                 new[] { "Nivel, rango y perfil", "Se leen del cliente de LoL cuando está abierto con esa cuenta. Clic derecho o Espacio sobre una tarjeta abre la ficha completa." },
                 new[] { "Ordenar y filtrar", "Arriba de la lista: tu orden, SoloQ, Flex o nivel, y un filtro por liga." },
-                new[] { "Atajos", "Enter entra, Espacio abre el perfil, F2 edita, Supr elimina, Alt+flechas cambia el orden. «Acceso directo» crea un ícono en el escritorio por cuenta." },
+                new[] { "Atajos", "Enter entra, Espacio abre el perfil, F2 edita, Supr elimina, Alt+flechas cambia el orden. «Atajo» crea un ícono en el escritorio por cuenta." },
                 new[] { "Tus datos", "Contraseñas en el Administrador de credenciales de Windows; sesiones cifradas para tu usuario en %LOCALAPPDATA%\\RiftSwitch. Con una partida abierta no se toca nada. Aplicación independiente, sin afiliación con Riot Games." } });
         }
     }

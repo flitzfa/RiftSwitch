@@ -136,9 +136,27 @@ namespace RiftSwitch
             if (r == null || !r.Ranked) return "Sin clasificar";
             return Tier(r.Tier, r.Division) + "  " + r.Lp + " LP";
         }
-        /// <summary>Color de cada liga, oscurecido para leerse bien sobre el fondo claro.</summary>
-        internal static System.Drawing.Color Color(string tier)
+        /// <summary>Color de cada liga, adaptado para leerse bien sobre el tema claro u oscuro.</summary>
+        internal static System.Drawing.Color Color(string tier) { return Color(tier, false); }
+        internal static System.Drawing.Color Color(string tier, bool dark)
         {
+            if (dark)
+            {
+                switch (Index(tier))
+                {
+                    case 0: return System.Drawing.Color.FromArgb(182, 168, 160);
+                    case 1: return System.Drawing.Color.FromArgb(228, 158, 118);
+                    case 2: return System.Drawing.Color.FromArgb(166, 188, 206);
+                    case 3: return System.Drawing.Color.FromArgb(245, 200, 96);
+                    case 4: return System.Drawing.Color.FromArgb(92, 214, 204);
+                    case 5: return System.Drawing.Color.FromArgb(88, 224, 156);
+                    case 6: return System.Drawing.Color.FromArgb(138, 168, 255);
+                    case 7: return System.Drawing.Color.FromArgb(212, 148, 248);
+                    case 8: return System.Drawing.Color.FromArgb(255, 132, 122);
+                    case 9: return System.Drawing.Color.FromArgb(255, 214, 102);
+                    default: return System.Drawing.Color.FromArgb(156, 152, 172);
+                }
+            }
             switch (Index(tier))
             {
                 case 0: return System.Drawing.Color.FromArgb(110, 96, 88);
@@ -151,7 +169,7 @@ namespace RiftSwitch
                 case 7: return System.Drawing.Color.FromArgb(138, 63, 176);
                 case 8: return System.Drawing.Color.FromArgb(184, 57, 47);
                 case 9: return System.Drawing.Color.FromArgb(176, 130, 20);
-                default: return System.Drawing.Color.FromArgb(154, 161, 151);
+                default: return System.Drawing.Color.FromArgb(140, 138, 154);
             }
         }
         internal static string Ago(DateTime when)

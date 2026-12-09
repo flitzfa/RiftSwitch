@@ -8,27 +8,30 @@ using System.Windows.Forms;
 namespace RiftSwitch
 {
     /// <summary>
-    /// Lista de cuentas dibujada a mano: scroll suave, tarjetas que se deslizan a su nuevo lugar al
-    /// ordenar o filtrar, entrada escalonada, hover que levanta la tarjeta y barra de scroll fina.
+    /// Lista de cuentas Binary Telemetry: módulos afilados de 0px sobre vacío obsidiana (#000000),
+    /// bordes 1px hairline, corchetes de selección, retícula circular en la cuenta activa
+    /// y onda espectral a 60 FPS durante el cambio de sesión.
     /// </summary>
     internal sealed class AccountList : Control
     {
         sealed class Slot
         {
             internal Account Account;
-            internal float X, Y, TargetX, Target, Alpha, Delay, Hot, Sel, Flash;
+            internal float X, VX, Y, VY, TargetX, Target;
+            internal float Alpha, AlphaV, Delay;
+            internal float Hot, HotV, Sel, SelV, Flash;
             internal bool Leaving;
         }
 
-        const float CardHeight = 108, Gap = 12, TopPad = 4, BottomPad = 14, Radius = 18, MinCard = 420;
+        const float CardHeight = 112, Gap = 10, TopPad = 6, BottomPad = 16, MinCard = 410;
         readonly List<Slot> order = new List<Slot>();
         readonly List<Slot> leaving = new List<Slot>();
         readonly Dictionary<string, Slot> byId = new Dictionary<string, Slot>();
-        readonly Font aliasFont = Look.Strong(13f), initialsFont = Look.Display(13f), dataFont = Look.Mono(8.5f), tagFont = Look.MonoBold(7.5f),
-            rankFont = Look.Strong(10f), noteFont = Look.Text(9f), busyFont = Look.Medium(9.5f), levelFont = Look.MonoBold(7.5f);
+        readonly Font aliasFont = Look.Strong(11.5f), initialsFont = Look.Display(11f), dataFont = Look.Mono(8.25f), tagFont = Look.MonoBold(7f),
+            rankFont = Look.MonoBold(8.25f), noteFont = Look.Mono(8f), busyFont = Look.MonoBold(8.5f), levelFont = Look.MonoBold(7f);
         int selected = -1, hover = -1;
         float scroll, scrollTarget;
-        bool scrollHot, dragging; float dragOffset;
+        bool scrollHot, dragging; float dragOffset, scrollHotT, scrollHotV;
         readonly Func<float, bool> step;
 
         internal Func<string, AccountStats> StatsFor;
@@ -44,9 +47,8 @@ namespace RiftSwitch
             step = Step;
         }
 
-        float S { get { return CurrentDpi() / 96f; } }
+        float S { get { return dpi / 96f; } }
         float dpi = 96;
-        float CurrentDpi() { return dpi; }
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -54,15 +56,14 @@ namespace RiftSwitch
             Relayout(false);
         }
         float Row { get { return (CardHeight + Gap) * S; } }
-        /// <summary>Columnas según el ancho: 1 en ventana angosta, hasta 3 en pantalla completa.</summary>
         int Columns { get { return Math.Max(1, Math.Min(3, (int)((Usable + Gap * S) / ((MinCard + Gap) * S)))); } }
-        float Usable { get { return Math.Max(10, Width - 2 * S - 14 * S); } }
+        float Usable { get { return Math.Max(10, Width - 4 * S - 14 * S); } }
         float CardWidth { get { int c = Columns; return (Usable - (c - 1) * Gap * S) / c; } }
         int Rows { get { return (order.Count + Columns - 1) / Columns; } }
         float ContentHeight { get { return (TopPad + BottomPad) * S + Math.Max(0, Rows * Row - Gap * S); } }
         float MaxScroll { get { return Math.Max(0, ContentHeight - Height); } }
         bool Scrollable { get { return MaxScroll > 0.5f; } }
-        /// <summary>Posición de cada tarjeta en la grilla. Con animate, se deslizan hasta allí.</summary>
+
         void Relayout(bool animate)
         {
             int cols = Columns; float w = CardWidth;
@@ -91,10 +92,6 @@ namespace RiftSwitch
             }
         }
 
-        /// <summary>
-        /// Carga la lista. Con animate, las tarjetas que ya estaban se deslizan a su nueva posición,
-        /// las nuevas entran escalonadas y las que salen se desvanecen.
-        /// </summary>
         internal void SetItems(IList<Account> items, string selectedId, bool animate)
         {
             animate = animate && Motion.Enabled && IsHandleCreated;
@@ -114,7 +111,7 @@ namespace RiftSwitch
                 }
                 else
                 {
-                    slot = new Slot { Account = a, Target = target, TargetX = targetX, X = targetX, Y = animate ? target + 16 * S : target, Alpha = animate ? 0 : 1, Delay = animate ? appear++ * 45 : 0 };
+                    slot = new Slot { Account = a, Target = target, TargetX = targetX, X = targetX, Y = animate ? target + 8 * S : target, Alpha = animate ? 0 : 1, Delay = animate ? Math.Min(appear++, 6) * 20 : 0 };
                     byId[a.Id] = slot;
                 }
                 next.Add(slot);
@@ -138,14 +135,20 @@ namespace RiftSwitch
             Kick(); Invalidate();
             if (changed && SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
         }
-        /// <summary>Entrada escalonada de todas las tarjetas (al abrir la ventana).</summary>
+
         internal void Reveal()
         {
             if (!Motion.Enabled) return;
-            for (int i = 0; i < order.Count; i++) { var s = order[i]; s.Alpha = 0; s.X = s.TargetX; s.Y = s.Target + 16 * S; s.Delay = i * 45; }
+            for (int i = 0; i < order.Count; i++)
+            {
+                var s = order[i];
+                s.Alpha = 0f; s.AlphaV = 0f;
+                s.X = s.TargetX; s.VX = 0f;
+                s.Y = s.Target + 8 * S; s.VY = 0f;
+                s.Delay = Math.Min(i, 6) * 20f;
+            }
             Kick();
         }
-        /// <summary>Destello que confirma que se entró con la cuenta.</summary>
         internal void Flash(string id) { Slot s; if (byId.TryGetValue(id, out s)) { s.Flash = 1; Kick(); } }
         internal void Settle() { }
         internal void InvalidateBusy() { Invalidate(); }
@@ -159,22 +162,23 @@ namespace RiftSwitch
             {
                 var s = order[i];
                 if (s.Delay > 0) { s.Delay -= dt; moving = true; continue; }
-                float y = Motion.Glide(s.Y, s.Target, dt, 60), x = Motion.Glide(s.X, s.TargetX, dt, 60);
-                float a = Motion.Toward(s.Alpha, 1, dt, Motion.Duration);
-                float h = Motion.Toward(s.Hot, i == hover ? 1 : 0, dt, Motion.Duration);
-                float se = Motion.Toward(s.Sel, i == selected ? 1 : 0, dt, Motion.Duration);
-                float f = Motion.Toward(s.Flash, 0, dt, 1600);
-                if (y != s.Y || x != s.X || a != s.Alpha || h != s.Hot || se != s.Sel || f != s.Flash) moving = true;
-                s.Y = y; s.X = x; s.Alpha = a; s.Hot = h; s.Sel = se; s.Flash = f;
+                moving |= Motion.SpatialPx(ref s.Y, ref s.VY, s.Target, dt);
+                moving |= Motion.SpatialPx(ref s.X, ref s.VX, s.TargetX, dt);
+                moving |= Motion.Snap(ref s.Alpha, ref s.AlphaV, 1f, dt);
+                moving |= Motion.Snap(ref s.Hot, ref s.HotV, i == hover ? 1f : 0f, dt);
+                moving |= Motion.Snap(ref s.Sel, ref s.SelV, i == selected ? 1f : 0f, dt);
+                float f = Motion.Toward(s.Flash, 0, dt, 1100);
+                if (f != s.Flash) { s.Flash = f; moving = true; }
             }
             foreach (var s in leaving.ToArray())
             {
-                s.Alpha = Motion.Toward(s.Alpha, 0, dt, 180);
+                s.Alpha = Motion.Toward(s.Alpha, 0, dt, 120);
                 if (s.Alpha <= 0) leaving.Remove(s); else moving = true;
             }
-            float sc = Motion.Glide(scroll, scrollTarget, dt, 55);
+            moving |= Motion.Snap(ref scrollHotT, ref scrollHotV, scrollHot || dragging ? 1f : 0f, dt);
+            float sc = Motion.Glide(scroll, scrollTarget, dt, 38);
             if (sc != scroll) { scroll = sc; moving = true; }
-            Invalidate();
+            Motion.Invalidate(this);
             return moving;
         }
 
@@ -201,8 +205,8 @@ namespace RiftSwitch
             float track = Height - 8 * S;
             float h = Math.Max(36 * S, track * Height / Math.Max(1, ContentHeight));
             float y = 4 * S + (track - h) * (MaxScroll <= 0 ? 0 : scroll / MaxScroll);
-            float w = (scrollHot || dragging ? 8 : 5) * S;
-            return new RectangleF(Width - w - 3 * S, y, w, h);
+            float w = Motion.Lerp(3f, 6f, Math.Max(0f, Math.Min(1f, scrollHotT))) * S;
+            return new RectangleF(Width - w - 2 * S, y, w, h);
         }
 
         protected override bool IsInputKey(Keys keyData)
@@ -230,18 +234,18 @@ namespace RiftSwitch
                 case Keys.PageDown: SelectedIndex = Math.Min(order.Count - 1, selected + page); e.Handled = true; break;
             }
         }
-        protected override void OnMouseWheel(MouseEventArgs e)
+        internal void ScrollWheel(int delta)
         {
-            base.OnMouseWheel(e);
             if (!Scrollable) return;
-            scrollTarget = Math.Max(0, Math.Min(MaxScroll, scrollTarget - e.Delta / 120f * Row * 0.8f));
+            scrollTarget = Math.Max(0, Math.Min(MaxScroll, scrollTarget - delta / 120f * Row * 0.9f));
             Kick();
         }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); ScrollWheel(e.Delta); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             Focus();
-            if (Scrollable && e.Button == MouseButtons.Left && e.X >= Width - 14 * S)
+            if (Scrollable && e.Button == MouseButtons.Left && e.X >= Width - 12 * S)
             {
                 var t = Thumb();
                 if (t.Contains(e.X, e.Y)) dragOffset = e.Y - t.Y;
@@ -263,8 +267,8 @@ namespace RiftSwitch
         {
             base.OnMouseMove(e);
             if (dragging) { DragTo(e.Y); return; }
-            bool sh = Scrollable && e.X >= Width - 14 * S;
-            if (sh != scrollHot) { scrollHot = sh; Invalidate(); }
+            bool sh = Scrollable && e.X >= Width - 12 * S;
+            if (sh != scrollHot) { scrollHot = sh; Kick(); }
             int i = sh ? -1 : IndexAt(e.Location);
             Cursor = i >= 0 ? Cursors.Hand : Cursors.Default;
             if (i != hover) { hover = i; Kick(); }
@@ -273,7 +277,6 @@ namespace RiftSwitch
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            // Al cambiar el ancho, las tarjetas se reacomodan deslizándose.
             Relayout(IsHandleCreated && Motion.Enabled);
             scrollTarget = scroll = Math.Min(scroll, MaxScroll);
             Invalidate();
@@ -285,43 +288,22 @@ namespace RiftSwitch
         {
             var g = e.Graphics;
             g.Clear(Look.Bg);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             foreach (var s in leaving) DrawSlot(g, s, -1);
             for (int i = 0; i < order.Count; i++) DrawSlot(g, order[i], i);
-            // Desvanecido arriba y abajo cuando hay más tarjetas fuera de la vista.
-            float fade = 14 * S;
-            if (scroll > 1)
-                using (var b = new LinearGradientBrush(new RectangleF(0, 0, Width, fade), Look.Bg, Color.FromArgb(0, Look.Bg), LinearGradientMode.Vertical)) g.FillRectangle(b, 0, 0, Width, fade);
-            if (scroll < MaxScroll - 1)
-                using (var b = new LinearGradientBrush(new RectangleF(0, Height - fade, Width, fade + 1), Color.FromArgb(0, Look.Bg), Look.Bg, LinearGradientMode.Vertical)) g.FillRectangle(b, 0, Height - fade, Width, fade);
             if (Scrollable)
-                using (var path = Look.Round(Thumb(), 4 * S))
-                using (var b = new SolidBrush(scrollHot || dragging ? Look.Accent : Motion.Alpha(Look.Secondary, 0.8f))) g.FillPath(b, path);
+            {
+                using (var b = new SolidBrush(Look.Band)) g.FillRectangle(b, Width - 8 * S, 0, 8 * S, Height);
+                using (var b = new SolidBrush(Motion.Mix(Look.Tick, Look.Cyan, Math.Max(0f, Math.Min(1f, scrollHotT)))))
+                    g.FillRectangle(b, Thumb());
+            }
         }
 
         void DrawSlot(Graphics g, Slot slot, int index)
         {
             float s = S;
             float y = slot.Y - scroll;
-            if (y > Height || y + CardHeight * s < 0 || slot.Alpha <= 0.01f) return;
-            if (slot.Alpha >= 0.99f) { DrawCard(g, slot, index, slot.X, y); return; }
-            // Entrada o salida: la tarjeta se dibuja aparte y se compone con transparencia.
-            int w = Math.Max(1, (int)(CardWidth + 12 * s)), h = (int)Math.Ceiling((CardHeight + 20) * s);
-            using (var bmp = new Bitmap(w, h))
-            {
-                bmp.SetResolution(g.DpiX, g.DpiY);
-                using (var bg = Graphics.FromImage(bmp))
-                {
-                    bg.Clear(Look.Bg); bg.SmoothingMode = SmoothingMode.AntiAlias;
-                    DrawCard(bg, slot, index, 6 * s, 6 * s);
-                }
-                var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = Motion.Ease(slot.Alpha) };
-                using (var attributes = new System.Drawing.Imaging.ImageAttributes())
-                {
-                    attributes.SetColorMatrix(matrix);
-                    g.DrawImage(bmp, new Rectangle((int)(slot.X - 6 * s), (int)(y - 6 * s), w, h), 0, 0, w, h, GraphicsUnit.Pixel, attributes);
-                }
-            }
+            if (y > Height || y + CardHeight * s < 0 || slot.Alpha <= 0.02f) return;
+            DrawCard(g, slot, index, slot.X, y, Math.Max(0f, Math.Min(1f, slot.Alpha)));
         }
 
         static string Initials(string alias)
@@ -332,164 +314,153 @@ namespace RiftSwitch
             return (a.Length >= 2 ? a.Substring(0, 2) : a).ToUpperInvariant();
         }
 
-        void DrawCard(Graphics g, Slot slot, int index, float leftEdge, float top)
+        static Color Fade(Color c, float alpha) { return alpha >= 0.99f ? c : Motion.Mix(Look.Bg, c, alpha); }
+
+        void DrawCard(Graphics g, Slot slot, int index, float leftEdge, float top, float alpha)
         {
             float s = S;
             var a = slot.Account;
             AccountStats st = StatsFor == null ? null : StatsFor(a.Id);
             bool active = a.Id == ActiveId, busy = a.Id == BusyId;
-            float hv = Motion.Ease(slot.Hot), sv = Motion.Ease(slot.Sel), fv = slot.Flash;
+            float hv = Math.Max(0f, Math.Min(1f, slot.Hot)), sv = Math.Max(0f, Math.Min(1f, slot.Sel)), fv = slot.Flash;
             if (!Motion.Enabled) { hv = index == hover ? 1 : 0; sv = index == selected ? 1 : 0; }
 
-            // La tarjeta sube un poco con el hover; la sombra crece con ella.
-            var box = new RectangleF(leftEdge, top - 2.5f * s * hv, CardWidth, CardHeight * s);
-            float radius = Radius * s;
-            Look.Shadow(g, box, radius, 0.35f + hv * 1.4f + sv * 0.6f, s);
-            Color fill = Motion.Mix(Motion.Mix(Look.Surface, Look.SurfaceHover, hv), Look.SurfaceSelected, sv * 0.85f);
-            Color border = Motion.Mix(Motion.Mix(Look.Line, Look.Secondary, hv), Look.Forest, sv);
-            using (var path = Look.Round(box, radius))
-            {
-                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                using (var p = new Pen(border, 1f + sv * 0.6f * s)) g.DrawPath(p, path);
-            }
-            if (fv > 0.01f)
-                using (var path = Look.Round(RectangleF.Inflate(box, 2f * s, 2f * s), radius + 2 * s))
-                using (var p = new Pen(Motion.Alpha(Look.Accent, 0.7f * fv), 3f * s)) g.DrawPath(p, path);
-            if (index == selected && Focused && ShowFocusCues)
-                using (var path = Look.Round(RectangleF.Inflate(box, -4 * s, -4 * s), radius - 4 * s))
-                using (var p = new Pen(Motion.Alpha(Look.Accent, 0.8f), 1.5f * s) { DashStyle = DashStyle.Dash }) g.DrawPath(p, path);
+            var box = new RectangleF(leftEdge, top, CardWidth, CardHeight * s);
+            Color fill = Fade(Motion.Mix(Motion.Mix(Look.Surface, Look.SurfaceSelected, sv), Look.SurfaceControl, hv * 0.55f), alpha);
+            Color border = Fade(Motion.Mix(Motion.Mix(Look.Line, Look.BorderStrong, hv), Look.BorderActive, sv), alpha);
 
-            // Avatar: ícono de invocador o iniciales; anillo salvia si está en uso; nivel debajo.
-            float d = 52 * s, left = box.X + 18 * s;
+            using (var b = new SolidBrush(fill)) g.FillRectangle(b, box);
+            using (var p = new Pen(border, 1f)) g.DrawRectangle(p, box.X, box.Y, box.Width, box.Height);
+            if (sv > 0.1f)
+                Look.DrawCornerBrackets(g, box, 8f * s, Fade(active ? Look.Green : Look.Cyan, sv * alpha), s);
+            if (fv > 0.01f)
+                using (var p = new Pen(Motion.Alpha(Look.Green, fv * alpha), 2f * s)) g.DrawRectangle(p, box.X, box.Y, box.Width, box.Height);
+
+            // Avatar: retícula circular verde si está en uso; marco cuadrado 0px en reposo.
+            float d = 52 * s, left = box.X + 16 * s;
             var avatar = new RectangleF(left, box.Y + 16 * s, d, d);
             var icon = st == null ? null : IconCache.Get(st.IconId);
-            if (icon != null)
+            if (icon != null && alpha > 0.25f)
             {
-                var clip = g.Clip;
-                using (var circle = new GraphicsPath())
-                {
-                    circle.AddEllipse(avatar); g.SetClip(circle, CombineMode.Intersect);
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.DrawImage(icon, avatar);
-                }
-                g.Clip = clip;
-                using (var p = new Pen(fill, 1.5f * s)) g.DrawEllipse(p, avatar);
+                int id = Math.Max(1, (int)Math.Round(d));
+                var sprite = SpriteCache.Get(icon, id, id, active);
+                if (sprite != null) g.DrawImageUnscaled(sprite, (int)Math.Round(avatar.X), (int)Math.Round(avatar.Y));
             }
             else
             {
-                using (var b = new SolidBrush(Look.Soft)) g.FillEllipse(b, avatar);
-                TextRenderer.DrawText(g, Initials(a.Alias), initialsFont, Rectangle.Round(avatar), Look.Forest, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                using (var b = new SolidBrush(Fade(Look.SurfaceControl, alpha)))
+                {
+                    if (active) g.FillEllipse(b, avatar); else g.FillRectangle(b, avatar);
+                }
+                TextRenderer.DrawText(g, Initials(a.Alias), initialsFont, Rectangle.Round(avatar), Fade(active ? Look.Green : Look.Ink, alpha), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
-            if (active) using (var p = new Pen(Look.Accent, 2.2f * s)) g.DrawEllipse(p, RectangleF.Inflate(avatar, 3.5f * s, 3.5f * s));
+            if (active) Look.DrawReticle(g, RectangleF.Inflate(avatar, 3f * s, 3f * s), Fade(Look.Green, alpha), s);
+            else using (var p = new Pen(Fade(Look.Line, alpha), 1f)) g.DrawRectangle(p, avatar.X, avatar.Y, avatar.Width, avatar.Height);
+
             if (st != null && st.Level > 0)
             {
-                string lvl = st.Level.ToString();
-                var size = TextRenderer.MeasureText(lvl, levelFont);
-                var badge = new RectangleF(avatar.X + (d - (size.Width + 10 * s)) / 2, avatar.Bottom - 6 * s, size.Width + 10 * s, 17 * s);
-                using (var path = Look.Round(badge, badge.Height / 2))
-                {
-                    using (var b = new SolidBrush(Look.Forest)) g.FillPath(b, path);
-                    using (var p = new Pen(fill, 1.5f * s)) g.DrawPath(p, path);
-                }
-                TextRenderer.DrawText(g, lvl, levelFont, Rectangle.Round(badge), Look.OnDark, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                string lvl = "LV." + st.Level;
+                var size = TextRenderer.MeasureText(g, lvl, levelFont);
+                float bw = Math.Max(d, size.Width + 6 * s);
+                float by = active ? avatar.Bottom + 7 * s : avatar.Bottom + 5 * s;
+                var badge = new RectangleF(avatar.X + (d - bw) / 2f, by, bw, 16 * s);
+                using (var b = new SolidBrush(Fade(Look.Bg, alpha))) g.FillRectangle(b, badge);
+                using (var p = new Pen(Fade(Look.Line, alpha), 1f)) g.DrawRectangle(p, badge.X, badge.Y, badge.Width, badge.Height);
+                TextRenderer.DrawText(g, lvl, levelFont, Rectangle.Round(badge), Fade(Look.Muted, alpha), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
 
-            int right = (int)(box.Right - 18 * s);
-            int x = (int)(avatar.Right + 18 * s);
-            int y1 = (int)(box.Y + 15 * s), y2 = (int)(box.Y + 45 * s), y3 = (int)(box.Y + 72 * s);
+            int right = (int)(box.Right - 16 * s);
+            int x = (int)(avatar.Right + 16 * s);
+            int y1 = (int)(box.Y + 14 * s), y2 = (int)(box.Y + 44 * s), y3 = (int)(box.Y + 72 * s);
 
-            // Línea 1: alias y, a la derecha, "en uso".
+            // Línea 1: alias + etiqueta EN USO (LED verde + borde 1px verde sobre obsidiana).
             int tagWidth = 0;
             if (active && !busy)
             {
                 string tag = "EN USO";
-                var size = TextRenderer.MeasureText(tag, tagFont);
-                var pill = new RectangleF(right - size.Width - 26 * s, y1 + 2 * s, size.Width + 26 * s, 22 * s);
-                using (var path = Look.Round(pill, pill.Height / 2)) using (var b = new SolidBrush(Look.Soft)) g.FillPath(b, path);
-                float dot = 6 * s;
-                using (var b = new SolidBrush(Look.Accent)) g.FillEllipse(b, pill.X + 10 * s, pill.Y + (pill.Height - dot) / 2, dot, dot);
-                TextRenderer.DrawText(g, tag, tagFont, new Rectangle((int)(pill.X + 20 * s), (int)pill.Y, size.Width + 2, (int)pill.Height), Look.AccentDeep, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                tagWidth = (int)pill.Width + (int)(10 * s);
+                var size = TextRenderer.MeasureText(g, tag, tagFont);
+                var pill = new RectangleF(right - size.Width - 22 * s, y1 + 2 * s, size.Width + 22 * s, 20 * s);
+                using (var b = new SolidBrush(Fade(Look.Bg, alpha))) g.FillRectangle(b, pill);
+                using (var p = new Pen(Fade(Look.Green, alpha), 1f)) g.DrawRectangle(p, pill.X, pill.Y, pill.Width, pill.Height);
+                float dot = 5f * s;
+                using (var b = new SolidBrush(Fade(Look.Green, alpha))) g.FillRectangle(b, pill.X + 7 * s, pill.Y + (pill.Height - dot) / 2f, dot, dot);
+                TextRenderer.DrawText(g, tag, tagFont, new Rectangle((int)(pill.X + 16 * s), (int)pill.Y, size.Width + 2, (int)pill.Height), Fade(Look.Green, alpha), TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                tagWidth = (int)pill.Width + (int)(8 * s);
             }
-            TextRenderer.DrawText(g, a.Alias, aliasFont, new Rectangle(x, y1, Math.Max(10, right - x - tagWidth), (int)(28 * s)), Look.Ink, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, a.Alias, aliasFont, new Rectangle(x, y1, Math.Max(10, right - x - tagWidth), (int)(26 * s)), Fade(Look.Ink, alpha), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
 
-            // Línea 2: Riot ID (o usuario) con el punto de sesión; a la derecha, el juego.
+            // Línea 2: LED de sesión + Riot ID + chip de juego 0px.
             int chipsLeft = right;
             if (!String.IsNullOrEmpty(a.Game))
             {
-                string game = a.Game == Games.League ? "LOL" : "VALORANT";
-                var size = TextRenderer.MeasureText(game, tagFont);
-                var chip = new RectangleF(right - size.Width - 16 * s, y2, size.Width + 16 * s, 20 * s);
-                using (var path = Look.Round(chip, chip.Height / 2)) using (var p = new Pen(Look.Line)) g.DrawPath(p, path);
-                TextRenderer.DrawText(g, game, tagFont, Rectangle.Round(chip), Look.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                chipsLeft = (int)(chip.X - 10 * s);
+                string game = a.Game == Games.League ? "LOL" : "VAL";
+                var size = TextRenderer.MeasureText(g, game, tagFont);
+                var chip = new RectangleF(right - size.Width - 14 * s, y2, size.Width + 14 * s, 19 * s);
+                using (var b = new SolidBrush(Fade(Look.SurfaceControl, alpha))) g.FillRectangle(b, chip);
+                using (var p = new Pen(Fade(Look.Line, alpha), 1f)) g.DrawRectangle(p, chip.X, chip.Y, chip.Width, chip.Height);
+                TextRenderer.DrawText(g, game, tagFont, Rectangle.Round(chip), Fade(Look.Muted, alpha), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                chipsLeft = (int)(chip.X - 8 * s);
             }
-            var line2 = new Rectangle(x, y2, Math.Max(10, chipsLeft - x), (int)(20 * s));
+            var line2 = new Rectangle(x, y2, Math.Max(10, chipsLeft - x), (int)(19 * s));
             if (busy)
-                TextRenderer.DrawText(g, BusyText ?? "Cambiando…", busyFont, line2, Look.AccentDeep, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, (BusyText ?? "CAMBIANDO…").ToUpperInvariant(), busyFont, line2, Fade(Look.Cyan, alpha), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
             else
             {
                 bool saved = Sessions.Contains(a.Id);
-                float dot = 7 * s; var dr = new RectangleF(line2.X, line2.Y + (line2.Height - dot) / 2, dot, dot);
-                if (saved) using (var b = new SolidBrush(Look.Accent)) g.FillEllipse(b, dr);
-                else using (var p = new Pen(Look.Faint, 1.2f * s)) g.DrawEllipse(p, dr);
+                float dot = 6f * s; var dr = new RectangleF(line2.X, line2.Y + (line2.Height - dot) / 2, dot, dot);
+                if (saved) using (var b = new SolidBrush(Fade(Look.Green, alpha))) g.FillRectangle(b, dr);
+                else using (var p = new Pen(Fade(Look.Tick, alpha), 1f)) g.DrawRectangle(p, dr.X, dr.Y, dr.Width, dr.Height);
                 int tx = (int)(dr.Right + 8 * s);
                 string who = st != null && st.RiotId != null ? st.RiotId : a.Username;
-                var whoSize = TextRenderer.MeasureText(who, dataFont);
-                TextRenderer.DrawText(g, who, dataFont, new Rectangle(tx, line2.Y, Math.Max(10, line2.Right - tx), line2.Height), Look.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+                var whoSize = TextRenderer.MeasureText(g, who, dataFont);
+                TextRenderer.DrawText(g, who, dataFont, new Rectangle(tx, line2.Y, Math.Max(10, line2.Right - tx), line2.Height), Fade(Look.Muted, alpha), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
                 if (!saved && tx + whoSize.Width + 10 * s < line2.Right)
-                    TextRenderer.DrawText(g, "sin sesión guardada", noteFont, new Rectangle((int)(tx + whoSize.Width + 8 * s), line2.Y, (int)(line2.Right - tx - whoSize.Width - 8 * s), line2.Height), Look.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+                    TextRenderer.DrawText(g, "// SIN SESIÓN", noteFont, new Rectangle((int)(tx + whoSize.Width + 8 * s), line2.Y, (int)(line2.Right - tx - whoSize.Width - 8 * s), line2.Height), Fade(Look.Faint, alpha), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
             }
 
-            // Línea 3: rangos con el color de cada liga y, a la derecha, cuándo se actualizó.
-            if (st != null)
-            {
-                // La fecha de actualización solo entra si sobra lugar (en el panel de detalle siempre está).
-                string ago = LeagueText.Ago(st.Updated);
-                int agoWidth = CardWidth >= 580 * s ? TextRenderer.MeasureText(ago, tagFont).Width : 0;
-                if (agoWidth > 0) TextRenderer.DrawText(g, ago, tagFont, new Rectangle(right - agoWidth, y3, agoWidth + 2, (int)(22 * s)), Look.Faint, TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
-                int limit = right - agoWidth - (agoWidth > 0 ? (int)(12 * s) : 0);
-                int nx = DrawRank(g, "SOLO", st.Solo, x, y3, limit, s);
-                DrawRank(g, "FLEX", st.Flex, nx + (int)(18 * s), y3, limit, s);
-            }
-            else if (a.Game != Games.Valorant)
-                TextRenderer.DrawText(g, "Abrí LoL con esta cuenta para ver nivel y rango", noteFont, new Rectangle(x, y3, Math.Max(10, right - x), (int)(22 * s)), Look.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
-
-            // Cambio en curso: una franja salvia recorre una pista suave al pie de la tarjeta.
+            // Línea 3: onda espectral a 60 FPS durante el cambio, o rangos tabulares.
             if (busy)
             {
-                var track = new RectangleF(x, box.Bottom - 14 * s, right - x, 3 * s);
-                using (var path = Look.Round(track, 1.5f * s)) using (var b = new SolidBrush(Look.Soft)) g.FillPath(b, path);
-                float seg = track.Width * 0.3f;
-                float sx = track.X + (track.Width + seg) * BusyPhase - seg;
-                var bar = RectangleF.Intersect(new RectangleF(sx, track.Y, seg, track.Height), track);
-                if (bar.Width > 0) using (var path = Look.Round(bar, 1.5f * s)) using (var b = new SolidBrush(Look.Accent)) g.FillPath(b, path);
+                var track = new RectangleF(x, box.Bottom - 26 * s, right - x, 16 * s);
+                Look.DrawSpectralWave(g, track, BusyPhase, s);
             }
+            else if (st != null)
+            {
+                string ago = LeagueText.Ago(st.Updated).ToUpperInvariant();
+                int agoWidth = CardWidth >= 560 * s ? TextRenderer.MeasureText(g, ago, tagFont).Width : 0;
+                if (agoWidth > 0) TextRenderer.DrawText(g, ago, tagFont, new Rectangle(right - agoWidth, y3, agoWidth + 2, (int)(22 * s)), Fade(Look.Faint, alpha), TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+                int limit = right - agoWidth - (agoWidth > 0 ? (int)(8 * s) : 0);
+                bool tight = CardWidth < 460 * s;
+                int nx = DrawRank(g, tight ? "SQ" : "SOLO", st.Solo, x, y3, limit, s, alpha);
+                DrawRank(g, tight ? "FX" : "FLEX", st.Flex, nx + (int)(8 * s), y3, limit, s, alpha);
+            }
+            else if (a.Game != Games.Valorant)
+                TextRenderer.DrawText(g, "ABRÍ LOL CON ESTA CUENTA PARA LEER TELEMETRÍA", noteFont, new Rectangle(x, y3, Math.Max(10, right - x), (int)(22 * s)), Fade(Look.Faint, alpha), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
         }
-        /// <summary>Etiqueta en mono y el rango en el color de su liga. Devuelve dónde termina.</summary>
-        int DrawRank(Graphics g, string label, RankInfo rank, int x, int y, int limit, float s)
+
+        int DrawRank(Graphics g, string label, RankInfo rank, int x, int y, int limit, float s, float alpha)
         {
             if (x >= limit) return x;
-            var labelSize = TextRenderer.MeasureText(label, tagFont);
-            TextRenderer.DrawText(g, label, tagFont, new Rectangle(x, y, labelSize.Width + 2, (int)(22 * s)), Look.Faint, TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            var labelSize = TextRenderer.MeasureText(g, label, tagFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, label, tagFont, new Rectangle(x, y, labelSize.Width + 2, (int)(22 * s)), Fade(Look.Faint, alpha), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
             x += labelSize.Width + (int)(4 * s);
             bool ranked = rank != null && rank.Ranked;
-            // Emblema de la liga al lado del rango.
-            var emblem = ranked ? EmblemCache.Get(rank.Tier) : null;
-            if (emblem != null && x + 24 * s < limit)
+            var emblem = ranked && alpha > 0.25f ? EmblemCache.Get(rank.Tier) : null;
+            if (emblem != null && x + 20 * s < limit)
             {
-                float d = 22 * s;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(emblem, new RectangleF(x - 2 * s, y + (22 * s - d) / 2, d, d));
-                x += (int)(d + 2 * s);
+                int d = Math.Max(1, (int)Math.Round(18 * s));
+                var sprite = SpriteCache.Get(emblem, d, d, false);
+                if (sprite != null) g.DrawImageUnscaled(sprite, x, (int)Math.Round(y + (22 * s - d) / 2f));
+                x += d + (int)(3 * s);
             }
-            string text = LeagueText.Rank(rank);
-            var size = TextRenderer.MeasureText(text, rankFont);
-            int width = Math.Min(size.Width, Math.Max(0, limit - x));
+            string text = ranked ? (LeagueText.Tier(rank.Tier, rank.Division) + " " + rank.Lp + "LP") : "Sin clasif.";
+            var size = TextRenderer.MeasureText(g, text, rankFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            int width = Math.Min(size.Width + 2, Math.Max(0, limit - x));
             if (width <= 0) return x;
-            TextRenderer.DrawText(g, text, rankFont, new Rectangle(x, y, width, (int)(22 * s)), ranked ? LeagueText.Color(rank.Tier) : Look.Faint, TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, text, rankFont, new Rectangle(x, y, width, (int)(22 * s)), Fade(ranked ? Look.TierColor(rank.Tier) : Look.Faint, alpha), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
             return x + width;
         }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing) { aliasFont.Dispose(); initialsFont.Dispose(); dataFont.Dispose(); tagFont.Dispose(); rankFont.Dispose(); noteFont.Dispose(); busyFont.Dispose(); levelFont.Dispose(); }
